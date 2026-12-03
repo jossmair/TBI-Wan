@@ -1,0 +1,11 @@
+export global ArtworkFilter {
+    pure callback fit(image, int, int) -> image;
+}
+
+export component ArtImage inherits Image {
+    in property <image> original;
+    private property <physical-length> physical-width: self.width;
+    private property <physical-length> physical-height: self.height;
+    source: ArtworkFilter.fit(root.original, round(root.physical-width / 1phx), round(root.physical-height / 1phx));
+    image-fit: contain;
+}

@@ -1,0 +1,233 @@
+import { ComboBox, TextEdit } from "std-widgets.slint";
+
+export struct CalculatorOutput { text: string, plot: image }
+export struct CalculatorEdit { text: string, cursor: int }
+struct CalculatorKey { label: string, token: string }
+
+component CalcKey inherits Rectangle {
+    in property <string> label;
+    in property <bool> strong;
+    in property <bool> number;
+    callback tapped;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.tapped(); }
+    Rectangle {
+        y: 3px; width: parent.width; height: parent.height - 3px;
+        border-radius: 7px; background: #080f1c;
+    }
+    Rectangle {
+        y: hit.pressed ? 3px : 0px; width: parent.width; height: parent.height - 3px;
+        border-radius: 7px; border-width: 1px;
+        border-color: root.strong || root.number ? #90a9bc : #6989a7;
+        background: root.strong ? (hit.pressed ? #daa059 : #ffd28b)
+            : root.number ? (hit.pressed ? #8daec5 : hit.has-hover ? #e4faff : #becfdf)
+            : hit.pressed ? #152845 : hit.has-hover ? #355675 : #233a55;
+        Text {
+            text: root.label; color: root.strong || root.number ? #112338 : #e9f8ff;
+            font-size: root.number ? 20px : 13px;
+            font-weight: 650;
+            horizontal-alignment: center; vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.tapped(); } }
+}
+
+export component CalculatorPanel inherits Rectangle {
+    callback close;
+    callback run(int, string, string, int, int) -> CalculatorOutput;
+    callback edit(string, string, int, int, bool) -> CalculatorEdit;
+    in property <bool> opened;
+    out property <int> mode: 0;
+    private property <image> enclosure-image: @image-url("../assets/calculator-console-v313.png");
+    private property <string> expression;
+    private property <string> advanced;
+    private property <string> auxiliary;
+    private property <string> result;
+    private property <image> plot;
+    private property <int> angle: 0;
+    private property <int> format: 0;
+    private property <[string]> modes: ["Calcul", "Statistiques", "Table de valeurs", "Équations", "Proportions", "Vérification", "Tableur", "Algo", "Outils maths", "Historique"];
+    private property <[string]> examples: ["1/3+1/6", "1\n2\n4\n7", "x^2\n2x+1", "1;1;3\n2;-1;0", "2;3;?;9", "1/2 = 0,5", "A1=2\nA2=3\nB1=A1+A2", "stylo bas\nrepeter 4\navance 30\ntourne 90\nfin", "cercle;45", ""];
+    private property <[string]> help: ["", "Une ligne par valeur. Pour une régression, saisissez x;y sur chaque ligne et choisissez xy. Avec des effectifs, ajoutez la fréquence en dernière colonne.",
+        "Une ou deux expressions en x, chacune sur sa ligne. Réglez ensuite le début, la fin et le pas.",
+        "Une ligne par équation. Séparez les coefficients de x, y, z ou t et le second membre par des points-virgules.",
+        "Pour a/b = c/d, saisissez a;b;c;d et remplacez l’inconnue par ?.",
+        "Saisissez une comparaison avec =, ≠, <, >, ≤ ou ≥.",
+        "Cellules A1 à E45, une affectation par ligne. Exemple B1=somme(A1:A5). Les dépendances sont calculées automatiquement.",
+        "Commandes : avance, tourne, direction, va x;y, stylo bas/haut, stocke n=…, affiche, commentaire, efface. Blocs repeter, jusqua et si/sinon terminés par fin.",
+        "Essayez dés;20;6, pile;20, droite;0;10;3 ou cercle;45. Le cercle utilise les degrés.", ""];
+    private property <[CalculatorKey]> keys: [
+        {label:"sin",token:"sin("},{label:"cos",token:"cos("},{label:"tan",token:"tan("},{label:"π",token:"π"},{label:"DEL",token:"#"},
+        {label:"√",token:"sqrt("},{label:"x²",token:"²"},{label:"xʸ",token:"^"},{label:"(",token:"("},{label:")",token:")"},
+        {label:"7",token:"7"},{label:"8",token:"8"},{label:"9",token:"9"},{label:"÷",token:"/"},{label:"AC",token:"@clear"},
+        {label:"4",token:"4"},{label:"5",token:"5"},{label:"6",token:"6"},{label:"×",token:"×"},{label:"Rép",token:"rép"},
+        {label:"1",token:"1"},{label:"2",token:"2"},{label:"3",token:"3"},{label:"−",token:"-"},{label:"+",token:"+"},
+        {label:"0",token:"0"},{label:",",token:","},{label:"%",token:"%"},{label:"!",token:"!"},{label:"=",token:"@run"}
+    ];
+
+    function evaluate() {
+        let response = root.run(root.mode, root.mode == 0 ? root.expression : root.advanced, root.auxiliary, root.angle, root.format);
+        root.result = response.text;
+        root.plot = response.plot;
+    }
+    function enter(token: string) {
+        if token == "@run" { root.evaluate(); }
+        else if token == "@clear" {
+            root.expression = ""; root.result = ""; root.plot = @image-url("");
+            expression-input.focus();
+        } else {
+            let change = root.edit(root.expression, token, expression-input.cursor-position-byte-offset,
+                expression-input.anchor-position-byte-offset, token == "#");
+            root.expression = change.text;
+            expression-input.focus();
+            expression-input.set-selection-offsets(change.cursor, change.cursor);
+        }
+    }
+
+    visible: root.opened;
+    changed opened => { if self.opened && self.mode == 0 { expression-input.focus(); } }
+    background: #10213568;
+    FocusScope {
+        width: parent.width; height: parent.height;
+        key-pressed(event) => { if event.text == Key.Escape { root.close(); return accept; } return reject; }
+        TouchArea { enabled: root.opened; clicked => { root.close(); } }
+        case := Rectangle {
+            width: min(558px, parent.width - 22px); height: min(646px, parent.height - 24px);
+            x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+            border-width: 2px; border-color: #7896af; border-radius: 24px; clip: true;
+            background: @linear-gradient(145deg, #233a50, #13263c 62%, #090f20);
+            Image {
+                x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+                source: root.enclosure-image;
+                opacity: 0.93; image-fit: fill;
+            }
+            TouchArea { enabled: root.opened; }
+            Image {
+                x: 40px; y: 17px; width: 97px; height: 35px;
+                source: @image-url("../assets/icons/academy/tbi-wan.png"); image-fit: contain;
+            }
+            Rectangle {
+                x: 144px; y: 25px; width: 3px; height: 22px;
+                border-radius: 2px; background: #64d8ff;
+            }
+            Text {
+                x: 160px; y: 21px; width: parent.width - 204px; height: 32px;
+                text: "Calculatrice"; font-family: "Bahnschrift";
+                font-size: 23px; font-weight: 700; color: #e6f8ff; vertical-alignment: center;
+            }
+            CalcKey { x: parent.width - 72px; y: 21px; width: 32px; height: 30px; label: "×"; tapped => { root.close(); } }
+            ComboBox {
+                x: 40px; y: 62px; width: parent.width - 256px; height: 33px;
+                model: root.modes; current-index: root.mode;
+                selected(value) => {
+                    root.mode = self.current-index;
+                    root.advanced = ""; root.result = ""; root.plot = @image-url("");
+                    root.auxiliary = root.mode == 2 ? "-2;2;1" : "";
+                    if root.mode == 9 { root.evaluate(); }
+                }
+            }
+            ComboBox { x: parent.width - 209px; y: 62px; width: 75px; height: 33px; model: ["DEG", "RAD", "GRAD"];
+                current-index: root.angle; selected(value) => { root.angle = self.current-index; } }
+            ComboBox { x: parent.width - 126px; y: 62px; width: 86px; height: 33px; model: ["Exact", "Décimal", "Sci.", "DMS", "Facteurs"];
+                accessible-label: "Format du résultat"; current-index: root.format;
+                selected(value) => {
+                    root.format = self.current-index;
+                    if root.mode == 0 && root.result != "" { root.result = root.run(11, "", "", root.angle, root.format).text; }
+                } }
+            screen := Rectangle {
+                x: 40px; y: 107px; width: parent.width - 80px; height: root.mode == 0 ? 116px : max(105px, (parent.height - 180px) * 0.39);
+                border-radius: 9px; border-width: 2px; border-color: #73c5df;
+                background: @linear-gradient(170deg, #d4f1fb, #aad7e9);
+                expression-input := TextInput {
+                    visible: root.mode == 0; enabled: root.opened && self.visible;
+                    x: 12px; y: 7px; width: parent.width - 24px; height: 42px;
+                    text <=> root.expression; font-family: "Consolas"; font-size: 24px; color: #142f51;
+                    accessible-label: "Expression à calculer"; wrap: no-wrap;
+                    accepted => { root.evaluate(); }
+                }
+                Text {
+                    visible: root.mode == 0; x: 12px; y: 50px; width: parent.width - 24px; height: parent.height - 61px;
+                    text: root.result; color: #0f2c51; font-family: "Consolas";
+                    font-size: result-measure.preferred-width > self.width ? 15px : 25px; wrap: word-wrap; horizontal-alignment: right;
+                    vertical-alignment: center; overflow: elide;
+                }
+                result-measure := Text { visible: false; text: root.result; font-family: "Consolas"; font-size: 25px; }
+                TextEdit {
+                    visible: root.mode != 0 && root.plot.width == 0;
+                    x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+                    text: root.result; read-only: true; font-size: 14px;
+                    accessible-label: "Résultat";
+                }
+                Image { visible: root.mode != 0 && root.plot.width > 0;
+                    x: 7px; y: 6px; width: parent.width - 14px; height: parent.height - 33px;
+                    source: root.plot; image-fit: contain; }
+                Text { visible: root.mode != 0 && root.plot.width > 0;
+                    x: 10px; y: parent.height - 27px; width: parent.width - 20px; height: 22px;
+                    text: root.result; font-size: 12px; color: #0f2c51; overflow: elide;
+                    vertical-alignment: center; horizontal-alignment: center; }
+            }
+            keypad := Rectangle {
+                visible: root.mode == 0;
+                x: 40px; y: 232px; width: parent.width - 80px; height: parent.height - self.y - 20px;
+                property <length> key-width: (self.width - 32px)/5;
+                property <length> key-height: max(20px, min(49px,(self.height - 74px)/6));
+                ComboBox {
+                    x: 0px; y: 0px; width: parent.width * 0.67; height: 32px;
+                    model: ["Fonctions…", "asin(", "acos(", "atan(", "log(", "ln(", "exp(", "racine(", "cbrt(", "abs(", "pgcd(", "ppcm(", "reste(", "comb(", "perm(", "rand()", "entalea(", "ent(", "tronc(", "arrondi(", "dms(", "polr(", "pola(", "recx(", "recy(", "deg(", "rad(", "grad(", ";"];
+                    selected(value) => { if self.current-index > 0 { root.enter(value); self.current-index = 0; } }
+                }
+                ComboBox {
+                    x: parent.width * 0.70; y: 0px; width: parent.width * 0.30; height: 32px;
+                    model: ["Mémoire…", "Rép", "prerep", "A", "B", "C", "D", "E", "F", "x", "y", "z", "→A", "→B", "→C", "→D", "→E", "→F", "→x", "→y", "→z", "Effacer"];
+                    selected(value) => {
+                        if value == "Effacer" { root.result = root.run(10, "", "", root.angle, root.format).text; }
+                        else if self.current-index > 0 { root.enter(value); }
+                        self.current-index = 0;
+                    }
+                }
+                for key[i] in root.keys : CalcKey {
+                    x: mod(i,5)*(keypad.key-width + 8px); y: 42px + floor(i/5)*(keypad.key-height + 6px);
+                    width: keypad.key-width; height: keypad.key-height;
+                    label: key.label; strong: key.token == "@run"; number: i>=10;
+                    tapped => { root.enter(key.token); }
+                }
+            }
+            Rectangle {
+                visible: root.mode > 0 && root.mode < 9;
+                x: 40px; y: screen.y + screen.height + 8px;
+                width: parent.width - 80px; height: parent.height - self.y - 17px;
+                Text { x: 0px; width: parent.width; height: 54px;
+                    text: root.help[root.mode]; color: #d9e7ed; wrap: word-wrap; font-size: 13px; }
+                TextEdit {
+                    visible: root.mode > 0 && root.mode < 9;
+                    x: 0px; y: 57px; width: parent.width; height: max(42px, parent.height - 150px);
+                    text <=> root.advanced; font-size: 15px;
+                    accessible-label: "Données ou programme";
+                }
+                TextInput {
+                    visible: root.mode == 2 || root.mode == 1;
+                    x: 6px; y: parent.height - 87px; width: parent.width - 12px; height: 25px;
+                    text <=> root.auxiliary; color: #fff; font-family: "Consolas"; font-size: 15px;
+                    accessible-label: root.mode == 2 ? "Début, fin et pas" : "Colonnes : vide, xy, effectifs ou xy;effectifs";
+                    accepted => { root.evaluate(); }
+                }
+                Text {
+                    visible: (root.mode == 1 || root.mode == 2) && root.auxiliary == "";
+                    x: 6px; y: parent.height - 87px; height: 25px; text: root.mode == 2 ? "Début ; fin ; pas" : "Facultatif · xy, effectifs ou xy;effectifs";
+                    color: #a7c2cf; font-size: 12px; vertical-alignment: center;
+                }
+                CalcKey {
+                    x: 0px; y: parent.height - 48px; width: 94px; height: 36px; label: "Exemple";
+                    tapped => { root.advanced = root.examples[root.mode]; if root.mode == 2 { root.auxiliary = "-2;2;1"; } }
+                }
+                CalcKey {
+                    x: parent.width - 130px; y: parent.height - 48px; width: 130px; height: 36px; label: "Exécuter";
+                    strong: true; tapped => { root.evaluate(); }
+                }
+            }
+        }
+
+    }
+}

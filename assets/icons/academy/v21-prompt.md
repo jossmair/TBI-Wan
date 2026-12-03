@@ -1,0 +1,5 @@
+# Icônes de la version 0.21
+
+Planche transparente créée avec ImageGen. Les quatre icônes PNG sont des découpes de la planche originale.
+
+> Generate one transparent four-tile icon atlas, a single horizontal row with wide equal gutters, four isolated front-facing square icons at 12.5%, 37.5%, 62.5%, and 87.5% of the width. Classroom interactive whiteboard app in the style of pictured retro-futuristic beige titanium enamel hardware, bold dark navy metallic borders, crisp bright blue illuminated accents, legible at 24 pixels. Tile 1: a folded corner document icon visibly labeled PDF, with a bright blue UP arrow for export. Tile 2: a rectangular viewport with horizontal divider and small illuminated down arrow to represent downward reveal. Tile 3: a rectangular viewport with a vertical divider, beige panel on right and small blue horizontal drag arrow for a sliding curtain. Tile 4: a folded corner document icon visibly labeled PDF, with bright blue DOWN arrow for import. No other objects, no captions or numbers outside icons, no logos, completely transparent surrounding background and ample separation so each icon can be extracted.

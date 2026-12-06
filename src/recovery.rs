@@ -47,6 +47,9 @@ impl Store {
     }
 
     pub fn open(path: PathBuf) -> io::Result<(Self, io::Result<Option<Session>>)> {
+        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
         let lock = File::options().create(true).truncate(false).read(true).write(true)
             .open(path.with_extension("lock"))?;
         lock.try_lock().map_err(io::Error::other)?;
@@ -139,7 +142,7 @@ mod tests {
     #[test]
     fn restores_unsaved_tabs_active_page_and_original_file() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("session.zip");
+        let path = directory.path().join("profile").join("TBI-Wan-session.zip");
         let (store, initial) = Store::open(path.clone()).unwrap();
         assert!(initial.unwrap().is_none());
         assert!(Store::open(path.clone()).is_err());

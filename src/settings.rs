@@ -70,9 +70,43 @@ impl Default for Settings {
     }
 }
 
+#[cfg(windows)]
+fn has_package_identity() -> bool {
+    use windows_sys::Win32::{
+        Foundation::ERROR_INSUFFICIENT_BUFFER,
+        Storage::Packaging::Appx::GetCurrentPackageFullName,
+    };
+
+    let mut length = 0;
+    // SAFETY: length points to a valid u32. A null name buffer with length zero is
+    // the documented size query. Only a packaged process reports a required size.
+    let result = unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) };
+    result as u32 == ERROR_INSUFFICIENT_BUFFER && length > 0
+}
+
+#[cfg(not(windows))]
+fn has_package_identity() -> bool {
+    false
+}
+
+fn settings_path(
+    packaged: bool,
+    exe: Option<&Path>,
+    local_app_data: Option<&Path>,
+) -> Option<PathBuf> {
+    if packaged {
+        return Some(local_app_data?.join("TBI-Wan").join(PORTABLE_CONFIG));
+    }
+    exe.map(|path| path.with_file_name(PORTABLE_CONFIG))
+}
+
 impl Settings {
     pub fn path() -> Option<PathBuf> {
-        std::env::current_exe().ok().map(|exe| exe.with_file_name(PORTABLE_CONFIG))
+        let exe = std::env::current_exe().ok();
+        let local_app_data = std::env::var_os("LOCALAPPDATA")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+        settings_path(has_package_identity(), exe.as_deref(), local_app_data.as_deref())
     }
 
     fn legacy_path() -> Option<PathBuf> {
@@ -86,7 +120,7 @@ impl Settings {
 
     pub fn load() -> (Self, Option<String>) {
         let Some(path) = Self::path() else {
-            let message = "Impossible de trouver le dossier de l’exécutable pour les réglages.".to_owned();
+            let message = "Impossible de trouver le dossier des réglages.".to_owned();
             return (Self { load_error: Some(message.clone()), ..Self::default() }, Some(message));
         };
         Self::load_from(&path, Self::legacy_path().as_deref())
@@ -132,7 +166,9 @@ impl Settings {
     }
 
     fn create(&self, path: &Path) -> io::Result<()> {
-        let mut temporary = tempfile::NamedTempFile::new_in(path.parent().ok_or(io::ErrorKind::NotFound)?)?;
+        let parent = path.parent().ok_or(io::ErrorKind::NotFound)?;
+        fs::create_dir_all(parent)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer_pretty(temporary.as_file_mut(), self).map_err(io::Error::other)?;
         temporary.as_file().sync_all()?;
         temporary.persist_noclobber(path).map_err(|error| error.error)?;
@@ -192,12 +228,16 @@ impl Settings {
     }
 
     pub fn save(&self) -> Result<(), String> {
+        let path = Self::path().ok_or("Le dossier des réglages n’est pas disponible.")?;
+        self.save_to(&path)
+    }
+
+    fn save_to(&self, path: &Path) -> Result<(), String> {
         if let Some(error) = &self.load_error {
             return Err(error.clone());
         }
-        let path = Self::path().ok_or("Le dossier des réglages n’est pas disponible.")?;
         let bytes = serde_json::to_vec_pretty(self).map_err(|error| error.to_string())?;
-        crate::files::write(&path, &bytes).map_err(|error| format!("Impossible d’enregistrer {}. {error}", path.display()))
+        crate::files::write(path, &bytes).map_err(|error| format!("Impossible d’enregistrer {}. {error}", path.display()))
     }
 
     pub fn edit(&mut self, action: i32, index: usize) {
@@ -229,6 +269,29 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packaged_settings_use_user_data_without_changing_portable_mode() {
+        let root = tempfile::tempdir().unwrap();
+        let exe = root.path().join("install").join("TBI-Wan.exe");
+        let local = root.path().join("profile");
+        let portable_path = settings_path(false, Some(&exe), Some(&local)).unwrap();
+        assert_eq!(portable_path, exe.with_file_name(PORTABLE_CONFIG));
+
+        let packaged_path = settings_path(true, Some(&exe), Some(&local)).unwrap();
+        assert_eq!(packaged_path, local.join("TBI-Wan").join(PORTABLE_CONFIG));
+        assert!(settings_path(true, Some(&exe), None).is_none());
+        assert!(!local.exists());
+
+        let (mut prefs, warning) = Settings::load_from(&packaged_path, None);
+        assert!(warning.is_none());
+        prefs.pen_width = 19.0;
+        prefs.save_to(&packaged_path).unwrap();
+        let (prefs, warning) = Settings::load_from(&packaged_path, None);
+        assert!(warning.is_none());
+        assert_eq!(prefs.pen_width, 19.0);
+        assert!(!portable_path.exists());
+    }
 
     #[test]
     fn migrates_preferences_and_prioritizes_portable_config() {

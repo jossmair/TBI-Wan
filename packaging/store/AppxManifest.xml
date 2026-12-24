@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" IgnorableNamespaces="uap rescap">
+  <Identity Name="JossTice.TBI-Wan" Publisher="CN=2728E0D5-AEAA-431C-B6C2-77D70B4C34FB" Version="0.31.3.0" ProcessorArchitecture="x64" />
+  <Properties><DisplayName>TBI-Wan</DisplayName><PublisherDisplayName>JossTice</PublisherDisplayName><Description>Tableau interactif compatible Flipchart.</Description><Logo>StoreAssets\Logo50.png</Logo></Properties>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" /></Dependencies>
+  <Resources><Resource Language="fr-FR" /></Resources>
+  <Applications><Application Id="App" Executable="App\TBI-Wan.exe" EntryPoint="Windows.FullTrustApplication">
+    <uap:VisualElements DisplayName="TBI-Wan" Description="Tableau interactif compatible Flipchart." BackgroundColor="transparent" Square150x150Logo="StoreAssets\Logo150.png" Square44x44Logo="StoreAssets\Logo44.png" />
+  </Application></Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>

@@ -1,0 +1,31 @@
+name: TBI-Wan Windows maintenance candidate
+on:
+  push:
+    branches:
+      - codex/tbi-wan-store-0313-clean
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: cargo +stable test --locked --release -j 2
+      - run: cargo +stable build --locked --release -j 2
+      - shell: pwsh
+        run: ./packaging/store/pack.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TBI-Wan-0.31.3-maintenance-candidate
+          if-no-files-found: error
+          path: |
+            dist-ci/*.zip
+            dist-ci/*.msix
+            dist-ci/*Setup.exe
+            dist-ci/SHA256SUMS.txt

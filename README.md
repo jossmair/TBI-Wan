@@ -4,13 +4,6 @@
 
 Tableau blanc interactif de bureau en Rust et Slint. L’application fonctionne hors ligne avec une interface blanche, une palette latérale rétrofuturiste et des onglets pour travailler sur plusieurs cours.
 
-
-## Téléchargement portable
-
-[Version Windows x64 0.31.3](https://github.com/jossmair/TBI-Wan/releases/download/v0.31.3/TBI-Wan-0.31.3-Windows-x64-portable.zip) · [Liste des fonctionnalités](Fonctionnalites.md)
-
-Extraire le ZIP dans un dossier accessible en écriture et lancer TBI-Wan.exe. Les préférences sont conservées dans TBI-Wan.conf à côté de l’exécutable.
-
 ## Utiliser le tableau
 
 Sous Windows x64, lancer le dernier exécutable TBI-Wan dans `dist`. Le premier tableau s’ouvre sur un fond blanc, dans une fenêtre maximisée. Les onglets et les commandes de fenêtre partagent la bande blanche. La palette rassemble les fichiers, la navigation, les outils, les encres et les épaisseurs. Faire glisser sa poignée vers un bord pour l’y ancrer, ou cliquer dessus pour changer de côté.
@@ -34,6 +27,10 @@ Sous Windows x64, lancer le dernier exécutable TBI-Wan dans `dist`. Le premier 
 
 ## Développer
 
+Dans la version Windows distribuée, le bouton **Calculatrice** affiche ou masque la ClassWiz dans le tableau. La calculatrice utilise WebView2 Runtime et conserve sa saisie quand on la masque.
+
+Pour compiler cette version, construire d’abord `studio-calculatrices` avec sa documentation de compilation. Avant de compiler TBI-Wan, renseigner `TBI_WAN_CLASSWIZ_HTML` avec le chemin absolu du fichier `studio.html` produit dans le dossier `out` de la compilation du Studio. Le binaire TBI-Wan embarque ce fichier. Une compilation sans ce paramètre utilise le panneau de calcul Slint.
+
 Installer Rust et, sous Windows, les outils de compilation MSVC avec le SDK Windows.
 
 ```powershell
@@ -41,7 +38,7 @@ cargo run --release
 cargo test
 ```
 
-Pour construire l’exécutable Windows avec le runtime C lié statiquement, utiliser `cargo rustc --locked --release --config profile.release.package.tbi-wan.opt-level=0 -- -C target-feature=+crt-static -C link-arg=/STACK:134217728`.
+Pour construire l’exécutable Windows avec le runtime C lié statiquement, utiliser `cargo rustc --release -- -C target-feature=+crt-static`.
 
 Les icônes, leurs planches de référence et le logo TBI-Wan se trouvent dans `assets/icons/academy`. Les images de l’interface sont filtrées à la résolution de l’écran par `src/artwork.rs`. Les onze fonds PNG sont dans `assets/fonds`. Les neuf fonds pédagogiques sont reproductibles depuis le moteur de rendu.
 
@@ -126,3 +123,13 @@ L’importeur Bamboo consulte le catalogue du document pour retrouver les images
 Les actions, animations, sons, vidéos autres que les MP4 pris en charge, formes natives non reconnues et outils interactifs spécifiques d’ActivInspire demandent une conversion complémentaire. Les formats Notebook, IWB, PDF et OpenBoard sont refusés explicitement à l’ouverture. L’IA locale, l’éditeur d’équations et les intégrations sont à venir.
 
 Le code source est distribué sous GPL-3.0-only. Voir `LICENSE`.
+
+
+## Téléchargement Windows
+
+Retrouvez l'installateur, le ZIP portable et les sources correspondantes dans les [versions GitHub](https://github.com/jossmair/TBI-Wan/releases).
+Le logiciel est en finition. L'installation classique et le mode portable conservent les réglages et la récupération de session à côté de l'exécutable.
+
+La calculatrice intégrée nécessite le runtime Microsoft Edge WebView2. Les documents et réglages restent locaux.
+
+TBI-Wan est distribué sous GPL-3.0-only. Le composant Studio Calculatrices et ses ressources ont leurs propres avis et licences, conservés séparément dans [NOTICE-LICENCES.txt](NOTICE-LICENCES.txt). Voir [BUILD-WINDOWS.md](BUILD-WINDOWS.md) pour reproduire la compilation.

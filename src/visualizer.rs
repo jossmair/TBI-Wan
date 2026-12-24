@@ -58,6 +58,7 @@ pub mod camera {
     pub struct Feed {
         stop: Arc<AtomicBool>,
         pub cahier: Arc<AtomicBool>,
+        pub paused: Arc<AtomicBool>,
         pub strength: Arc<AtomicU8>,
         pub frame: Arc<Mutex<Option<RgbImage>>>,
         pub status: mpsc::Receiver<Result<Vec<String>, String>>,
@@ -69,6 +70,8 @@ pub mod camera {
             let stop = Arc::new(AtomicBool::new(false));
             let cahier = Arc::new(AtomicBool::new(enhanced));
             let worker_mode = Arc::clone(&cahier);
+            let paused = Arc::new(AtomicBool::new(false));
+            let worker_paused = Arc::clone(&paused);
             let strength = Arc::new(AtomicU8::new(100));
             let worker_strength = Arc::clone(&strength);
             let frame = Arc::new(Mutex::new(None));
@@ -77,11 +80,18 @@ pub mod camera {
             thread::Builder::new().name("tbiwan-camera".into()).spawn(move || {
                 let Ok(_session) = DEVICE_SESSION.lock() else { return };
                 if worker_stop.load(Ordering::Relaxed) { return; }
-                if let Err(error) = unsafe { run(index, &worker_stop, &worker_mode, &worker_strength, &worker_frame, &send) } {
+                if let Err(error) = unsafe { run(index, &worker_stop, &worker_mode, &worker_paused, &worker_strength, &worker_frame, &send) } {
                     let _ = send.send(Err(error.to_string()));
                 }
             }).map_err(|error| error.to_string())?;
-            Ok(Self { stop, cahier, strength, frame, status })
+            Ok(Self { stop, cahier, paused, strength, frame, status })
+        }
+
+        pub fn set_paused(&self, paused: bool) {
+            if let Ok(mut slot) = self.frame.lock() {
+                self.paused.store(paused, Ordering::Relaxed);
+                *slot = None;
+            }
         }
     }
 
@@ -92,7 +102,7 @@ pub mod camera {
     struct Source(IMFMediaSource);
     impl Drop for Source { fn drop(&mut self) { unsafe { let _ = self.0.Shutdown(); } } }
 
-    unsafe fn run(index: usize, stop: &AtomicBool, enhanced: &AtomicBool, strength: &AtomicU8, frame: &Mutex<Option<RgbImage>>, status: &mpsc::Sender<Result<Vec<String>, String>>) -> windows::core::Result<()> {
+    unsafe fn run(index: usize, stop: &AtomicBool, enhanced: &AtomicBool, paused: &AtomicBool, strength: &AtomicU8, frame: &Mutex<Option<RgbImage>>, status: &mpsc::Sender<Result<Vec<String>, String>>) -> windows::core::Result<()> {
         // COM objects are created, read and released on the same worker thread.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
@@ -153,6 +163,10 @@ pub mod camera {
                 reader.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample))?;
                 if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32) != 0 { break; }
                 let Some(sample) = sample else { continue };
+                // Drain the capture stream while paused, or while the UI still has a frame to show.
+                if paused.load(Ordering::Relaxed) || frame.lock().map_or(true, |slot| slot.is_some()) {
+                    continue;
+                }
                 let buffer = sample.ConvertToContiguousBuffer()?;
                 let mut data = std::ptr::null_mut();
                 let mut length = 0;
@@ -169,7 +183,9 @@ pub mod camera {
                 buffer.Unlock()?;
                 if let Some(mut image) = image {
                     if enhanced.load(Ordering::Relaxed) { image = cahier(image, &mut detector, strength.load(Ordering::Relaxed)); }
-                    if let Ok(mut slot) = frame.lock() { *slot = Some(image); }
+                    if let Ok(mut slot) = frame.lock() && !paused.load(Ordering::Relaxed) {
+                        *slot = Some(image);
+                    }
                 }
             }
             Ok(())
@@ -197,15 +213,21 @@ mod tests {
         let feed = camera::Feed::start(0, false).unwrap();
         let names = feed.status.recv_timeout(std::time::Duration::from_secs(8)).unwrap().unwrap();
         if names.is_empty() { println!("Aucune caméra détectée."); return; }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
-        while std::time::Instant::now() < deadline {
-            if let Some(frame) = feed.frame.lock().unwrap().take() {
-                println!("Trame caméra : {} × {}", frame.width(), frame.height());
-                return;
+        let next_frame = || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+            while std::time::Instant::now() < deadline {
+                if let Some(frame) = feed.frame.lock().unwrap().take() { return frame; }
+                if let Ok(Err(error)) = feed.status.try_recv() { panic!("{error}"); }
+                std::thread::sleep(std::time::Duration::from_millis(40));
             }
-            if let Ok(Err(error)) = feed.status.try_recv() { panic!("{error}"); }
-            std::thread::sleep(std::time::Duration::from_millis(40));
-        }
-        panic!("Caméra détectée mais aucune trame reçue.");
+            panic!("Caméra détectée mais aucune trame reçue.");
+        };
+        let frame = next_frame();
+        println!("Trame caméra : {} × {}", frame.width(), frame.height());
+        feed.set_paused(true);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(feed.frame.lock().unwrap().is_none());
+        feed.set_paused(false);
+        assert_eq!(next_frame().dimensions(), frame.dimensions());
     }
 }

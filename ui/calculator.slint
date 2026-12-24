@@ -1,6 +1,6 @@
 import { ComboBox, TextEdit } from "std-widgets.slint";
 
-export struct CalculatorOutput { text: string, plot: image }
+export struct CalculatorOutput { text: string, plot: image, numerator: string, denominator: string }
 export struct CalculatorEdit { text: string, cursor: int }
 struct CalculatorKey { label: string, token: string }
 
@@ -46,6 +46,8 @@ export component CalculatorPanel inherits Rectangle {
     private property <string> auxiliary;
     private property <string> result;
     private property <image> plot;
+    private property <string> numerator;
+    private property <string> denominator;
     private property <int> angle: 0;
     private property <int> format: 0;
     private property <[string]> modes: ["Calcul", "Statistiques", "Table de valeurs", "Équations", "Proportions", "Vérification", "Tableur", "Algo", "Outils maths", "Historique"];
@@ -60,22 +62,27 @@ export component CalculatorPanel inherits Rectangle {
         "Essayez dés;20;6, pile;20, droite;0;10;3 ou cercle;45. Le cercle utilise les degrés.", ""];
     private property <[CalculatorKey]> keys: [
         {label:"sin",token:"sin("},{label:"cos",token:"cos("},{label:"tan",token:"tan("},{label:"π",token:"π"},{label:"DEL",token:"#"},
-        {label:"√",token:"sqrt("},{label:"x²",token:"²"},{label:"xʸ",token:"^"},{label:"(",token:"("},{label:")",token:")"},
+        {label:"√",token:"@root"},{label:"x²",token:"²"},{label:"xʸ",token:"@power"},{label:"(",token:"("},{label:")",token:")"},
         {label:"7",token:"7"},{label:"8",token:"8"},{label:"9",token:"9"},{label:"÷",token:"/"},{label:"AC",token:"@clear"},
         {label:"4",token:"4"},{label:"5",token:"5"},{label:"6",token:"6"},{label:"×",token:"×"},{label:"Rép",token:"rép"},
         {label:"1",token:"1"},{label:"2",token:"2"},{label:"3",token:"3"},{label:"−",token:"-"},{label:"+",token:"+"},
-        {label:"0",token:"0"},{label:",",token:","},{label:"%",token:"%"},{label:"!",token:"!"},{label:"=",token:"@run"}
+        {label:"0",token:"0"},{label:",",token:","},{label:"%",token:"%"},{label:"!",token:"!"},{label:"=",token:"@run"},
+        {label:"Fraction",token:"@fraction"},{label:"←",token:"@left"},{label:"→",token:"@right"}
     ];
 
-    function evaluate() {
-        let response = root.run(root.mode, root.mode == 0 ? root.expression : root.advanced, root.auxiliary, root.angle, root.format);
+    function show-result(response: CalculatorOutput) {
         root.result = response.text;
         root.plot = response.plot;
+        root.numerator = response.numerator;
+        root.denominator = response.denominator;
+    }
+    function evaluate() {
+        root.show-result(root.run(root.mode, root.mode == 0 ? root.expression : root.advanced, root.auxiliary, root.angle, root.format));
     }
     function enter(token: string) {
         if token == "@run" { root.evaluate(); }
         else if token == "@clear" {
-            root.expression = ""; root.result = ""; root.plot = @image-url("");
+            root.expression = ""; root.show-result({text: "", plot: @image-url(""), numerator: "", denominator: ""});
             expression-input.focus();
         } else {
             let change = root.edit(root.expression, token, expression-input.cursor-position-byte-offset,
@@ -113,9 +120,10 @@ export component CalculatorPanel inherits Rectangle {
                 border-radius: 2px; background: #64d8ff;
             }
             Text {
-                x: 160px; y: 21px; width: parent.width - 204px; height: 32px;
+                x: 160px; y: 21px; width: max(0px, parent.width - 238px); height: 32px;
                 text: "Calculatrice"; font-family: "Bahnschrift";
                 font-size: 23px; font-weight: 700; color: #e6f8ff; vertical-alignment: center;
+                overflow: elide;
             }
             CalcKey { x: parent.width - 72px; y: 21px; width: 32px; height: 30px; label: "×"; tapped => { root.close(); } }
             ComboBox {
@@ -123,7 +131,7 @@ export component CalculatorPanel inherits Rectangle {
                 model: root.modes; current-index: root.mode;
                 selected(value) => {
                     root.mode = self.current-index;
-                    root.advanced = ""; root.result = ""; root.plot = @image-url("");
+                    root.advanced = ""; root.show-result({text: "", plot: @image-url(""), numerator: "", denominator: ""});
                     root.auxiliary = root.mode == 2 ? "-2;2;1" : "";
                     if root.mode == 9 { root.evaluate(); }
                 }
@@ -134,7 +142,7 @@ export component CalculatorPanel inherits Rectangle {
                 accessible-label: "Format du résultat"; current-index: root.format;
                 selected(value) => {
                     root.format = self.current-index;
-                    if root.mode == 0 && root.result != "" { root.result = root.run(11, "", "", root.angle, root.format).text; }
+                    if root.mode == 0 && root.result != "" { root.show-result(root.run(11, "", "", root.angle, root.format)); }
                 } }
             screen := Rectangle {
                 x: 40px; y: 107px; width: parent.width - 80px; height: root.mode == 0 ? 116px : max(105px, (parent.height - 180px) * 0.39);
@@ -148,10 +156,20 @@ export component CalculatorPanel inherits Rectangle {
                     accepted => { root.evaluate(); }
                 }
                 Text {
-                    visible: root.mode == 0; x: 12px; y: 50px; width: parent.width - 24px; height: parent.height - 61px;
+                    visible: root.mode == 0 && root.denominator == ""; x: 12px; y: 50px; width: parent.width - 24px; height: parent.height - 61px;
                     text: root.result; color: #0f2c51; font-family: "Consolas";
                     font-size: result-measure.preferred-width > self.width ? 15px : 25px; wrap: word-wrap; horizontal-alignment: right;
                     vertical-alignment: center; overflow: elide;
+                }
+                fraction := Rectangle {
+                    visible: root.mode == 0 && root.denominator != "";
+                    width: min(parent.width - 24px, max(top-number.preferred-width, bottom-number.preferred-width) + 10px);
+                    x: parent.width - self.width - 12px; y: 50px; height: 56px;
+                    accessible-role: text;
+                    accessible-label: root.result;
+                    top-number := Text { width: parent.width; height: 26px; text: root.numerator; horizontal-alignment: center; font-size: 19px; color: #0f2c51; overflow: elide; }
+                    Rectangle { y: 27px; height: 1px; background: #0f2c51; }
+                    bottom-number := Text { y: 29px; width: parent.width; height: 26px; text: root.denominator; horizontal-alignment: center; font-size: 19px; color: #0f2c51; overflow: elide; }
                 }
                 result-measure := Text { visible: false; text: root.result; font-family: "Consolas"; font-size: 25px; }
                 TextEdit {
@@ -190,7 +208,7 @@ export component CalculatorPanel inherits Rectangle {
                 for key[i] in root.keys : CalcKey {
                     x: mod(i,5)*(keypad.key-width + 8px); y: 42px + floor(i/5)*(keypad.key-height + 6px);
                     width: keypad.key-width; height: keypad.key-height;
-                    label: key.label; strong: key.token == "@run"; number: i>=10;
+                    label: key.label; strong: key.token == "@run"; number: i>=10 && i<30;
                     tapped => { root.enter(key.token); }
                 }
             }

@@ -449,6 +449,7 @@ export component TbiWan inherits Window {
     private property <int> compass-options: -1;
     in-out property <bool> classroom-open;
     in-out property <bool> calculator-open;
+    in property <bool> classwiz-embedded;
     callback calculate(int, string, string, int, int) -> CalculatorOutput;
     callback edit-calculation(string, string, int, int, bool) -> CalculatorEdit;
     in-out property <int> classroom-section;
@@ -3261,7 +3262,7 @@ export component TbiWan inherits Window {
         caption := Text { x: 45px; height: parent.height; vertical-alignment: center; text: HoverCard.title; font-size: 13px; color: Theme.ink; }
     }
     CalculatorPanel {
-        opened: root.calculator-open;
+        opened: root.calculator-open && !root.classwiz-embedded;
         close => { root.calculator-open = false; keys.focus(); }
         run(mode, input, auxiliary, angle, display) => { return root.calculate(mode, input, auxiliary, angle, display); }
         edit(input, token, cursor, anchor, erase) => { return root.edit-calculation(input, token, cursor, anchor, erase); }

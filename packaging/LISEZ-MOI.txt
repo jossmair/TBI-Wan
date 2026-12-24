@@ -1,0 +1,9 @@
+﻿TBI-Wan 0.31.4 – Windows x64
+ 
+Ouvrez TBI-Wan.exe. Pour la calculatrice intégrée, le runtime Microsoft Edge WebView2 doit être présent. Les documents et réglages restent locaux.
+ 
+Le mode portable et l'installation classique conservent les réglages et la récupération à côté de l'exécutable. Le Microsoft Store les conserve dans le profil utilisateur. Aucun document utilisateur n'est fourni.
+ 
+Sources du logiciel : https://github.com/jossmair/TBI-Wan
+Site : https://jossmair.github.io/salle-des-boss/logiciels/tbi-wan/
+Consultez LICENSE et CREDITS-CALCULATRICE.txt pour les licences.

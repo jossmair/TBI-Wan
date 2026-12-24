@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Calculatrice Collège</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'" />
+  <!-- STYLES -->
+</head>
+<body>
+  <header class="window-bar">
+    <div id="windowControls" class="window-controls" hidden>
+      <button type="button" class="window-button" data-window-action="minimize" aria-label="Réduire" title="Réduire">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" /></svg>
+      </button>
+      <button type="button" class="window-button window-close" data-window-action="close" aria-label="Fermer" title="Fermer">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg>
+      </button>
+    </div>
+  </header>
+  <main id="calculatorStage" class="calculator-stage" tabindex="-1">
+    <section class="calculator-model" aria-label="Calculatrice">
+      <div class="cw-body" data-calc="cw">
+        <div class="cw-case-face">
+          <img class="cw-case-image" src="data:image/png;base64,__CLASSWIZ_REFERENCE_PNG__" width="2120" height="2678" alt="" draggable="false" />
+        </div>
+        <span class="cw-face-cover cw-face-cover-top" aria-hidden="true"></span>
+        <span class="cw-face-cover cw-face-cover-lcd" aria-hidden="true"></span>
+        <div class="cw-lcd lcd-screen" id="lcd-cw">
+          <div class="lcd-status-bar">
+            <span id="status-left-cw">D &nbsp;MATH</span>
+            <span id="status-right-cw"></span>
+          </div>
+          <div class="lcd-input-area" id="input-cw"></div>
+          <div class="lcd-result-area" id="result-cw" aria-live="polite">0</div>
+          <div id="menu-cw" class="lcd-menu-overlay hidden" onclick="event.stopPropagation()"></div>
+        </div>
+
+        <div class="cw-keypad" role="group" aria-label="Clavier ClassWiz">
+          <button type="button" class="cw-key" data-calc="cw" data-key="on" aria-label="Allumer" style="--x:96;--y:580;--w:60"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="accueil" aria-label="Accueil" style="--x:201;--y:587"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="up" aria-label="Flèche haut" style="--x:411;--y:587"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="pageup" aria-label="Défiler vers le haut" style="--x:621;--y:592;--w:72;--h:81"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="config" aria-label="Configuration" style="--x:96;--y:680"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="retour" aria-label="Retour" style="--x:201;--y:680"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="left" aria-label="Flèche gauche" style="--x:306;--y:679"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="ok" aria-label="OK" style="--x:411;--y:679"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="right" aria-label="Flèche droite" style="--x:516;--y:679"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="pagedown" aria-label="Défiler vers le bas" style="--x:621;--y:673;--w:72;--h:81"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="down" aria-label="Flèche bas" style="--x:411;--y:770"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="seconde" aria-label="Seconde" style="--x:96;--y:790"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="var" aria-label="Variable" style="--x:201;--y:790"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="fx" aria-label="Fonction" style="--x:306;--y:790"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="catalog" aria-label="Catalogue" style="--x:516;--y:790"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="outils" aria-label="Outils" style="--x:621;--y:790"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="x" aria-label="x" style="--x:96;--y:882"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="frac" aria-label="Fraction" style="--x:201;--y:882"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="sqrt" aria-label="Racine carrée" style="--x:306;--y:882"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="pow" aria-label="Puissance" style="--x:411;--y:882"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="sq" aria-label="Carré" style="--x:516;--y:882"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="semi" aria-label="Point-virgule" style="--x:621;--y:882"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="rep" aria-label="Réponse précédente" style="--x:96;--y:974"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="sin" aria-label="Sinus" style="--x:201;--y:974"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="cos" aria-label="Cosinus" style="--x:306;--y:974"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="tan" aria-label="Tangente" style="--x:411;--y:974"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="lparen" aria-label="Parenthèse ouvrante" style="--x:516;--y:974"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="rparen" aria-label="Parenthèse fermante" style="--x:621;--y:974"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="7" aria-label="7" style="--x:102;--y:1076;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="8" aria-label="8" style="--x:230;--y:1076;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="9" aria-label="9" style="--x:359;--y:1076;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="suppr" aria-label="Supprimer" style="--x:487;--y:1076;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="ac" aria-label="Effacer" style="--x:616;--y:1076;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="4" aria-label="4" style="--x:102;--y:1184;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="5" aria-label="5" style="--x:230;--y:1184;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="6" aria-label="6" style="--x:359;--y:1184;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="mul" aria-label="Multiplier" style="--x:487;--y:1184;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="div" aria-label="Diviser" style="--x:616;--y:1184;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="1" aria-label="1" style="--x:102;--y:1292;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="2" aria-label="2" style="--x:230;--y:1292;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="3" aria-label="3" style="--x:359;--y:1292;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="add" aria-label="Additionner" style="--x:487;--y:1292;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="sub" aria-label="Soustraire" style="--x:616;--y:1292;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="0" aria-label="0" style="--x:102;--y:1399;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="comma" aria-label="Virgule" style="--x:230;--y:1399;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="sci" aria-label="Notation scientifique" style="--x:359;--y:1399;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="format" aria-label="Format" style="--x:487;--y:1399;--w:92"></button>
+          <button type="button" class="cw-key" data-calc="cw" data-key="exe" aria-label="EXE" style="--x:616;--y:1399;--w:92"></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <template id="credits">Interface d’origine sous licence CC BY-NC-SA 4.0.
+Création indépendante sans affiliation à Texas Instruments, Casio ou HP.
+
+<!-- CREDITS --></template>
+  <!-- SCRIPTS -->
+</body>
+</html>

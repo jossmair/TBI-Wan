@@ -1128,11 +1128,10 @@ fn whiteboard_has_visible_tabs_and_a_dockable_palette() {
         ui.on_calculate(move |mode, input, auxiliary, angle, display| {
             let (text, plot) = calculator.borrow_mut().run(mode, input.as_str(), auxiliary.as_str(), angle, display);
             *last.borrow_mut() = text.clone();
-            crate::CalculatorOutput { text: text.into(), plot: plot.map(crate::as_image).unwrap_or_default() }
+            crate::calculator_output(mode, display, text, plot)
         });
         ui.on_edit_calculation(|input, token, cursor, anchor, erase| {
-            let edit = crate::edit_math_field(input.to_string(), token.as_str(), cursor, anchor, -1, erase);
-            crate::CalculatorEdit { text: edit.text, cursor: edit.cursor }
+            crate::edit_calculator_field(input.to_string(), token.as_str(), cursor, anchor, erase)
         });
     }
     toolbar_click(38);
@@ -1156,6 +1155,12 @@ fn whiteboard_has_visible_tabs_and_a_dockable_palette() {
     let erased = ui.invoke_edit_calculation("7+π²".into(), "#".into(), 6, 2, true);
     assert_eq!(erased.text.as_str(), "7+");
     assert_eq!(erased.cursor, 2);
+    let fraction = ui.invoke_edit_calculation("π".into(), "@fraction".into(), 2, 0, false);
+    assert_eq!(fraction.text.as_str(), "(π)/()");
+    assert_eq!(fraction.cursor, 6);
+    let exact = ui.invoke_calculate(0, "1/3+1/6".into(), "".into(), 0, 0);
+    assert_eq!(exact.numerator.as_str(), "1");
+    assert_eq!(exact.denominator.as_str(), "2");
     let calculator_capture = capture();
     click(861.0, 70.0);
     assert!(!ui.get_calculator_open());

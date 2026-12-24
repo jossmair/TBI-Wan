@@ -1,0 +1,119 @@
+name: TBI-Wan 0.31.4 Windows release
+on:
+  push:
+    branches: ['release/tbi-wan-v0.31.4']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: tbi-wan-release-0.31.4
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      RUST_MIN_STACK: '33554432'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Configure Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
+          rustup default 1.100.1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Rebuild embedded calculator from its source
+        shell: pwsh
+        run: |
+          $env:CARGO_TARGET_DIR = "$PWD/target"
+          cargo build --release --locked --manifest-path studio-calculatrices/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Calculator source build failed' }
+          $html = Get-ChildItem target/release/build/studio-calculatrices-*/out/studio.html | Select-Object -First 1
+          if (-not $html) { throw 'No compiled calculator HTML' }
+          $expected = '0650C86289B1E2251267F8B9FDA9E1874E4F5AA9DFD4D0A9DE4DC9BFFE309D7D'
+          if ((Get-FileHash packaging/classwiz.html).Hash -ne $expected) { throw 'Embedded source snapshot differs from local tested build' }
+          if ((Get-FileHash $html.FullName).Hash -ne $expected) { throw 'Rebuilt calculator does not match local embedded source snapshot; review required' }
+          "TBI_WAN_CLASSWIZ_HTML=$($html.FullName)" >> $env:GITHUB_ENV
+      - name: Run unit tests including packaged preferences and recovery
+        shell: pwsh
+        run: |
+          cargo test --release --locked --bin tbi-wan --config 'profile.release.package.tbi-wan.opt-level=0' --config 'profile.release.package.tbi-wan.codegen-units=64'
+          if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed' }
+      - name: Compile desktop application with historical Windows settings
+        shell: pwsh
+        run: |
+          cargo rustc --release --locked -j 2 -- -C target-feature=+crt-static -C opt-level=0 -C codegen-units=64 -C link-arg=/DEBUG:NONE
+          if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
+          if (!(Test-Path target/release/tbi-wan.exe)) { throw 'Missing executable' }
+          Get-FileHash target/release/tbi-wan.exe
+      - name: Prepare installer, portable and corresponding source
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'dist-release'
+          $payload = Join-Path $PWD 'packaging/payload'
+          New-Item -ItemType Directory -Force $out,$payload | Out-Null
+          Copy-Item target/release/tbi-wan.exe "$payload/TBI-Wan.exe"
+          Copy-Item LICENSE "$payload/LICENSE"
+          Copy-Item packaging/LISEZ-MOI.txt "$payload/LISEZ-MOI.txt"
+          Copy-Item NOTICE-LICENCES.txt "$payload/CREDITS-CALCULATRICE.txt"
+          $portable = Join-Path $out 'TBI-Wan-0.31.4-Windows-x64-portable.zip'
+          Compress-Archive -Path "$payload/*" -DestinationPath $portable -CompressionLevel Optimal
+          $iscc = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup unavailable' }
+          }
+          & $iscc '/Qp' "$PWD/packaging/TBI-Wan.iss"
+          if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
+          Move-Item packaging/TBI-Wan-0.31.4-Windows-x64-Setup.exe $out
+          git archive --format=zip --prefix=TBI-Wan-0.31.4/ -o "$out/TBI-Wan-0.31.4-source.zip" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          $check = Join-Path $env:RUNNER_TEMP 'tbiwan-portable-0314'
+          Expand-Archive -Path $portable -DestinationPath $check
+          if ((Get-FileHash "$check/TBI-Wan.exe").Hash -ne (Get-FileHash target/release/tbi-wan.exe).Hash) { throw 'Portable binary mismatch' }
+      - name: Smoke-test classic installer
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'tbiwan-install-0314'
+          $setup = Join-Path $PWD 'dist-release/TBI-Wan-0.31.4-Windows-x64-Setup.exe'
+          $args = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/TESTINSTALL=1',('/DIR="'+$install+'"'))
+          $process = Start-Process -FilePath $setup -ArgumentList $args -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Setup exit $($process.ExitCode)" }
+          if (!(Test-Path "$install/TBI-Wan.exe")) { throw 'Installed executable missing' }
+          if ((Get-FileHash "$install/TBI-Wan.exe").Hash -ne (Get-FileHash target/release/tbi-wan.exe).Hash) { throw 'Installed executable mismatch' }
+          $uninstall = Start-Process -FilePath "$install/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path "$install/TBI-Wan.exe")) { throw 'Uninstall failed' }
+      - name: Integrity checks and build artifacts
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'dist-release'
+          $lines = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLowerInvariant()) *$($_.Name)" }
+          $lines | Set-Content "$out/SHA256SUMS-0.31.4.txt" -Encoding ascii
+          Get-Content "$out/SHA256SUMS-0.31.4.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TBI-Wan-0.31.4-Windows
+          path: dist-release/*
+          if-no-files-found: error
+      - name: Publish version with corresponding source only after verification
+        if: github.ref == 'refs/heads/release/tbi-wan-v0.31.4'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'v0.31.4'
+          $previous = gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'A release for this tag already exists; no replacement performed' }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'tbiwan-release-notes.txt'
+          @('TBI-Wan 0.31.4 – tableau blanc interactif Windows x64, en finition.', '', '- Nouvelle icône bleue et calculatrice intégrée.', '- Tableaux et outils pédagogiques fonctionnant localement.', '- Installateur Windows classique et version portable.', '- Sources correspondantes et notices des licences incluses.', '', 'Le runtime Microsoft Edge WebView2 est nécessaire pour la calculatrice.') | Set-Content $notesFile -Encoding utf8
+          $files = Get-ChildItem dist-release -File | ForEach-Object FullName
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'TBI-Wan 0.31.4' --notes-file $notesFile --latest @files
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

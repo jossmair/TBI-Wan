@@ -1,0 +1,17 @@
+[package]
+name = "studio-calculatrices"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Studio pédagogique de calculatrices pour Windows"
+
+[target.'cfg(windows)'.dependencies]
+tao = { version = "0.37.3", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.58.2", default-features = false }
+windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+base64 = "0.22.1"
+
+[profile.release]
+strip = true

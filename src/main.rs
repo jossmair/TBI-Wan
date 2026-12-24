@@ -1,4 +1,4 @@
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod recovery;
 mod classroom;
 mod media;
@@ -7,6 +7,8 @@ mod artwork;
 mod ocr;
 mod visualizer;
 mod calculator;
+#[cfg(windows)]
+mod classwiz;
 mod pdf_export;
 mod pdf_import;
 mod document;
@@ -27,7 +29,7 @@ use document::{Activity, ActivityAppearance, Background, COLORS, Document, Item,
 use files::Picker;
 use instruments::{Guide, Instrument, Kind as InstrumentKind, p};
 use render::{Renderer, View};
-use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::{event::WindowEvent, window::ResizeDirection}};
 use std::{cell::RefCell, path::{Path, PathBuf}, rc::Rc, time::{Duration, Instant}};
 
@@ -875,7 +877,12 @@ impl App {
                 ui.set_camera_trace(false);
                 ui.set_camera_insert_region(false);
             }
-            4 => ui.set_camera_paused(!ui.get_camera_paused()),
+            4 => {
+                let paused = !ui.get_camera_paused();
+                ui.set_camera_paused(paused);
+                #[cfg(windows)]
+                if let Some(feed) = &self.camera { feed.set_paused(paused); }
+            }
             5 => {
                 let fullscreen = !ui.get_camera_fullscreen();
                 ui.set_camera_fullscreen(fullscreen);
@@ -1063,33 +1070,41 @@ impl App {
         let (width, height) = frame.dimensions();
         let scale = ((if ui.get_camera_book() { 3200.0 } else if ui.get_camera_fullscreen() { 1800.0 } else { 1100.0 })
             / width.max(height) as f32).min(1.0);
-        let preview = if scale < 1.0 {
-            std::borrow::Cow::Owned(image::imageops::resize(frame, (width as f32 * scale).max(1.0) as u32,
-                (height as f32 * scale).max(1.0) as u32, image::imageops::FilterType::Triangle))
+        let preview_width = (width as f32 * scale).max(1.0) as u32;
+        let preview_height = (height as f32 * scale).max(1.0) as u32;
+        // Keep the PDF downsampling filter. Live frames go straight to the display buffer.
+        let source = if scale < 1.0 && ui.get_camera_book() {
+            std::borrow::Cow::Owned(image::imageops::resize(frame, preview_width,
+                preview_height, image::imageops::FilterType::Triangle))
         } else { std::borrow::Cow::Borrowed(frame) };
-        let (width, height) = preview.dimensions();
-        let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
+        let (width, height) = (preview_width, preview_height);
+        let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(width, height);
         let pixels = buffer.make_mut_slice();
-        if ui.get_camera_mask() {
-            pixels.fill(Rgba8Pixel::new(255,255,255,255));
-            let (left, top, right, bottom) = (
+        let (left, top, right, bottom) = if ui.get_camera_mask() {
+            pixels.fill(Rgb8Pixel::new(255, 255, 255));
+            (
                 (ui.get_camera_left() * width as f32).floor() as u32,
                 (ui.get_camera_top() * height as f32).floor() as u32,
                 (ui.get_camera_right() * width as f32).ceil() as u32,
                 (ui.get_camera_bottom() * height as f32).ceil() as u32,
-            );
-            for y in top..bottom.min(height) {
-                for x in left..right.min(width) {
-                    let src = preview[(x,y)];
-                    pixels[(y * width + x) as usize] = Rgba8Pixel::new(src[0],src[1],src[2],255);
-                }
-            }
-        } else {
-            for (dst, src) in pixels.iter_mut().zip(preview.pixels()) {
-                *dst = Rgba8Pixel::new(src[0],src[1],src[2],255);
+            )
+        } else { (0, 0, width, height) };
+        let (source_width, source_height) = source.dimensions();
+        let resized = (source_width, source_height) != (width, height);
+        let x_ratio = source_width as f32 / width as f32;
+        let y_ratio = source_height as f32 / height as f32;
+        for y in top..bottom.min(height) {
+            for x in left..right.min(width) {
+                let src = if resized {
+                    let sx = ((x as f32 + 0.5) * x_ratio - 0.5).clamp(0.0, (source_width - 1) as f32);
+                    let sy = ((y as f32 + 0.5) * y_ratio - 0.5).clamp(0.0, (source_height - 1) as f32);
+                    image::imageops::interpolate_bilinear(source.as_ref(), sx, sy)
+                        .expect("preview coordinates are inside the frame")
+                } else { source[(x, y)] };
+                pixels[(y * width + x) as usize] = Rgb8Pixel::new(src[0], src[1], src[2]);
             }
         }
-        ui.set_camera_image(Image::from_rgba8(buffer));
+        ui.set_camera_image(Image::from_rgb8(buffer));
     }
 
     fn camera_capture(&mut self, insert: bool, area: visualizer::Region, ui: &TbiWan) {
@@ -4087,6 +4102,45 @@ fn edit_math_field(mut text: String, value: &str, cursor: i32, anchor: i32, care
     MathFieldEdit { text: text.into(), cursor: cursor as i32 }
 }
 
+fn edit_calculator_field(text: String, token: &str, cursor: i32, anchor: i32, erase: bool) -> CalculatorEdit {
+    let boundary = |offset: i32| {
+        let mut offset = (offset.max(0) as usize).min(text.len());
+        while !text.is_char_boundary(offset) { offset -= 1; }
+        offset
+    };
+    let first = boundary(cursor.min(anchor));
+    let last = boundary(cursor.max(anchor));
+    if matches!(token, "@left" | "@right") {
+        let position = match (token, first == last) {
+            ("@left", true) => text[..first].char_indices().next_back().map_or(first, |(i, _)| i),
+            ("@left", false) => first,
+            (_, true) => last + text[last..].chars().next().map_or(0, char::len_utf8),
+            (_, false) => last,
+        };
+        return CalculatorEdit { text: text.into(), cursor: position as i32 };
+    }
+    let selected = &text[first..last];
+    let (replacement, caret) = match token {
+        "@fraction" => (format!("({selected})/()"), if selected.is_empty() { 1 } else { selected.len() as i32 + 4 }),
+        "@root" => (format!("sqrt({selected})"), if selected.is_empty() { 5 } else { selected.len() as i32 + 6 }),
+        "@power" if selected.is_empty() => ("^()".into(), 2),
+        "@power" => (format!("({selected})^()"), selected.len() as i32 + 4),
+        _ => (token.to_owned(), -1),
+    };
+    let edit = edit_math_field(text, &replacement, cursor, anchor, caret, erase);
+    CalculatorEdit { text: edit.text, cursor: edit.cursor }
+}
+
+fn calculator_output(mode: i32, display: i32, text: String, plot: Option<tiny_skia::Pixmap>) -> CalculatorOutput {
+    let (numerator, denominator) = if matches!(mode, 0 | 11) && display == 0 {
+        text.split_once('/')
+            .filter(|(top, bottom)| !top.is_empty() && bottom.parse::<u128>().is_ok())
+            .unwrap_or_default()
+    } else { ("", "") };
+    CalculatorOutput { numerator: numerator.into(), denominator: denominator.into(),
+        text: text.into(), plot: plot.map(as_image).unwrap_or_default() }
+}
+
 fn insert_equation_token(ui: &TbiWan, value: &str, cursor: i32, anchor: i32, caret: i32) -> i32 {
     let edit = edit_math_field(ui.get_entry().to_string(), value, cursor, anchor, caret, false);
     ui.set_entry(edit.text);
@@ -4224,15 +4278,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     bind!(on_camera_capture, |app, root, insert, l, t, r, b| {
         app.camera_capture(insert, visualizer::region(l,t,r,b), &root);
     });
+    #[cfg(windows)]
+    let classwiz_timer = slint::Timer::default();
+    #[cfg(windows)]
+    if classwiz::available() {
+        let weak = ui.as_weak();
+        let panel = RefCell::new(classwiz::Panel::default());
+        ui.set_classwiz_embedded(true);
+        classwiz_timer.start(slint::TimerMode::Repeated, Duration::from_millis(32), move || {
+            if let Some(root) = weak.upgrade()
+                && let Ok(mut panel) = panel.try_borrow_mut()
+                && let Err(error) = panel.sync(&root)
+            {
+                root.set_calculator_open(false);
+                notice(&root, &format!("Impossible d’afficher la ClassWiz : {error}"), true);
+            }
+        });
+    }
     {
         let calculator = RefCell::new(calculator::Calculator::default());
         ui.on_calculate(move |mode, input, auxiliary, angle, display| {
             let (text, plot) = calculator.borrow_mut().run(mode, input.as_str(), auxiliary.as_str(), angle, display);
-            CalculatorOutput { text: text.into(), plot: plot.map(as_image).unwrap_or_default() }
+            calculator_output(mode, display, text, plot)
         });
         ui.on_edit_calculation(|input, token, cursor, anchor, erase| {
-            let edit = edit_math_field(input.to_string(), token.as_str(), cursor, anchor, -1, erase);
-            CalculatorEdit { text: edit.text, cursor: edit.cursor }
+            edit_calculator_field(input.to_string(), token.as_str(), cursor, anchor, erase)
         });
     }
     let camera_timer = slint::Timer::default();
@@ -4419,25 +4489,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Keep an explicit restore size so the first layout cannot resize the maximized window.
-    ui.window().set_size(slint::LogicalSize::new(1220.0, 660.0));
+    ui.window().set_maximized(true);
     ui.show()?;
+    #[cfg(windows)]
+    files::remove_frame_trim(ui.window());
     ui.invoke_sync_board_size();
-    let weak = ui.as_weak();
-    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-        if let Some(ui) = weak.upgrade() {
-            #[cfg(windows)]
-            files::remove_frame_trim(ui.window());
-            // Slint applies the preferred layout size while showing the window.
-            // Maximize after that initial layout so it cannot restore the window.
-            ui.window().set_maximized(true);
-            ui.window().with_winit_window(|native| {
-                if !native.is_maximized() {
-                    native.set_maximized(true);
-                }
-            });
-        }
-    });
     slint::run_event_loop()?;
     drop(countdown_timer);
     compass_timer.stop();

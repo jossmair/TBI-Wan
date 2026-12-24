@@ -33,13 +33,16 @@ jobs:
       - name: Rebuild embedded calculator from its source
         shell: pwsh
         run: |
-          $env:CARGO_TARGET_DIR = "$PWD/target"
+          $env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
           cargo build --release --locked --manifest-path studio-calculatrices/Cargo.toml
           if ($LASTEXITCODE -ne 0) { throw 'Calculator source build failed' }
-          $html = Get-ChildItem target/release/build/studio-calculatrices-*/out/studio.html | Select-Object -First 1
+          $metadata = cargo metadata --format-version 1 --no-deps --manifest-path studio-calculatrices/Cargo.toml | ConvertFrom-Json
+          Write-Host "Cargo target: $($metadata.target_directory)"
+          $html = Get-ChildItem -LiteralPath $metadata.target_directory -Filter studio.html -File -Recurse | Where-Object { $_.FullName -match 'studio-calculatrices-' } | Select-Object -First 1
           if (-not $html) { throw 'No compiled calculator HTML' }
           $expected = '0650C86289B1E2251267F8B9FDA9E1874E4F5AA9DFD4D0A9DE4DC9BFFE309D7D'
           if ((Get-FileHash packaging/classwiz.html).Hash -ne $expected) { throw 'Embedded source snapshot differs from local tested build' }
+          Write-Host "Rebuilt SHA256: $((Get-FileHash $html.FullName).Hash)"
           if ((Get-FileHash $html.FullName).Hash -ne $expected) { throw 'Rebuilt calculator does not match local embedded source snapshot; review required' }
           "TBI_WAN_CLASSWIZ_HTML=$($html.FullName)" >> $env:GITHUB_ENV
       - name: Run unit tests including packaged preferences and recovery

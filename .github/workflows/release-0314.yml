@@ -46,13 +46,22 @@ jobs:
           $expected = '0650C86289B1E2251267F8B9FDA9E1874E4F5AA9DFD4D0A9DE4DC9BFFE309D7D'
           if ((Get-FileHash $snapshot).Hash -ne $expected) { throw 'Embedded source snapshot differs from local tested build' }
           $html = if ($script:StudioOut) { Join-Path $script:StudioOut 'studio.html' }
-          Write-Host "Cargo reported Studio output: $html"
-          if ($html -and (Test-Path -LiteralPath $html)) {
-            Write-Host "Rebuilt SHA256: $((Get-FileHash $html).Hash)"
-            if ((Get-FileHash $html).Hash -ne $expected) { throw 'Rebuilt calculator does not match local embedded source snapshot; review required' }
-          } else {
-            Write-Warning 'Studio source build succeeded but runner did not retain the intermediate HTML. Using checked-in, locally verified exact snapshot; byte-identical regeneration was not verified on this runner.'
-          }
+          if (-not $html -or !(Test-Path -LiteralPath $html)) { throw 'Cargo did not retain the generated calculator HTML' }
+          Write-Host "Current-toolchain generated HTML SHA256: $((Get-FileHash $html).Hash)"
+          # The published snapshot was built with rustc 1.92.0 (ded5c06cf), as
+          # verified from the original build metadata and its embedded std path.
+          rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
+          if ($LASTEXITCODE -ne 0) { throw 'Historical WASM toolchain installation failed' }
+          $historic = Join-Path $env:RUNNER_TEMP 'moteur-historical.wasm'
+          Push-Location studio-calculatrices
+          try {
+            rustc +1.92.0 --target=wasm32-unknown-unknown --edition=2024 --crate-type=cdylib -Copt-level=z -Cpanic=abort -Cstrip=symbols src/moteur.rs -o $historic
+            if ($LASTEXITCODE -ne 0) { throw 'Historical WASM rebuild failed' }
+          } finally { Pop-Location }
+          node packaging/verify-calculator.cjs $snapshot $html $historic
+          if ($LASTEXITCODE -ne 0) { throw 'Calculator source/interface or functional checks failed' }
+          # Preserve the locally validated byte-exact snapshot. The Rust host
+          # toolchain is now newer; no need to substitute its different WASM.
           "TBI_WAN_CLASSWIZ_HTML=$snapshot" >> $env:GITHUB_ENV
       - name: Run unit tests including packaged preferences and recovery
         shell: pwsh

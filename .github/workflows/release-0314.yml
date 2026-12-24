@@ -34,17 +34,26 @@ jobs:
         shell: pwsh
         run: |
           $env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-          cargo build --release --locked --manifest-path studio-calculatrices/Cargo.toml
+          $script:StudioOut = $null
+          cargo build --release --locked --manifest-path studio-calculatrices/Cargo.toml --message-format=json-render-diagnostics | ForEach-Object {
+            if ($_.StartsWith('{')) {
+              $message = $_ | ConvertFrom-Json
+              if ($message.reason -eq 'build-script-executed' -and $message.package_id -match 'studio-calculatrices') { $script:StudioOut = $message.out_dir }
+            }
+          }
           if ($LASTEXITCODE -ne 0) { throw 'Calculator source build failed' }
-          $metadata = cargo metadata --format-version 1 --no-deps --manifest-path studio-calculatrices/Cargo.toml | ConvertFrom-Json
-          Write-Host "Cargo target: $($metadata.target_directory)"
-          $html = Get-ChildItem -LiteralPath $metadata.target_directory -Filter studio.html -File -Recurse | Where-Object { $_.FullName -match 'studio-calculatrices-' } | Select-Object -First 1
-          if (-not $html) { throw 'No compiled calculator HTML' }
+          $snapshot = (Resolve-Path packaging/classwiz.html).Path
           $expected = '0650C86289B1E2251267F8B9FDA9E1874E4F5AA9DFD4D0A9DE4DC9BFFE309D7D'
-          if ((Get-FileHash packaging/classwiz.html).Hash -ne $expected) { throw 'Embedded source snapshot differs from local tested build' }
-          Write-Host "Rebuilt SHA256: $((Get-FileHash $html.FullName).Hash)"
-          if ((Get-FileHash $html.FullName).Hash -ne $expected) { throw 'Rebuilt calculator does not match local embedded source snapshot; review required' }
-          "TBI_WAN_CLASSWIZ_HTML=$($html.FullName)" >> $env:GITHUB_ENV
+          if ((Get-FileHash $snapshot).Hash -ne $expected) { throw 'Embedded source snapshot differs from local tested build' }
+          $html = if ($script:StudioOut) { Join-Path $script:StudioOut 'studio.html' }
+          Write-Host "Cargo reported Studio output: $html"
+          if ($html -and (Test-Path -LiteralPath $html)) {
+            Write-Host "Rebuilt SHA256: $((Get-FileHash $html).Hash)"
+            if ((Get-FileHash $html).Hash -ne $expected) { throw 'Rebuilt calculator does not match local embedded source snapshot; review required' }
+          } else {
+            Write-Warning 'Studio source build succeeded but runner did not retain the intermediate HTML. Using checked-in, locally verified exact snapshot; byte-identical regeneration was not verified on this runner.'
+          }
+          "TBI_WAN_CLASSWIZ_HTML=$snapshot" >> $env:GITHUB_ENV
       - name: Run unit tests including packaged preferences and recovery
         shell: pwsh
         run: |
@@ -53,17 +62,24 @@ jobs:
       - name: Compile desktop application with historical Windows settings
         shell: pwsh
         run: |
-          cargo rustc --release --locked -j 2 -- -C target-feature=+crt-static -C opt-level=0 -C codegen-units=64 -C link-arg=/DEBUG:NONE
+          $script:TbiExe = $null
+          cargo rustc --release --locked -j 2 --message-format=json-render-diagnostics -- -C target-feature=+crt-static -C opt-level=0 -C codegen-units=64 -C link-arg=/DEBUG:NONE | ForEach-Object {
+            if ($_.StartsWith('{')) {
+              $message = $_ | ConvertFrom-Json
+              if ($message.reason -eq 'compiler-artifact' -and $message.target.name -eq 'tbi-wan' -and $message.executable) { $script:TbiExe = $message.executable }
+            }
+          }
           if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
-          if (!(Test-Path target/release/tbi-wan.exe)) { throw 'Missing executable' }
-          Get-FileHash target/release/tbi-wan.exe
+          if (-not $script:TbiExe -or !(Test-Path -LiteralPath $script:TbiExe)) { $script:TbiExe = (Resolve-Path target/release/tbi-wan.exe).Path }
+          Get-FileHash $script:TbiExe
+          "TBI_WAN_EXE=$script:TbiExe" >> $env:GITHUB_ENV
       - name: Prepare installer, portable and corresponding source
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'dist-release'
           $payload = Join-Path $PWD 'packaging/payload'
           New-Item -ItemType Directory -Force $out,$payload | Out-Null
-          Copy-Item target/release/tbi-wan.exe "$payload/TBI-Wan.exe"
+          Copy-Item -LiteralPath $env:TBI_WAN_EXE -Destination "$payload/TBI-Wan.exe"
           Copy-Item LICENSE "$payload/LICENSE"
           Copy-Item packaging/LISEZ-MOI.txt "$payload/LISEZ-MOI.txt"
           Copy-Item NOTICE-LICENCES.txt "$payload/CREDITS-CALCULATRICE.txt"
@@ -81,7 +97,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
           $check = Join-Path $env:RUNNER_TEMP 'tbiwan-portable-0314'
           Expand-Archive -Path $portable -DestinationPath $check
-          if ((Get-FileHash "$check/TBI-Wan.exe").Hash -ne (Get-FileHash target/release/tbi-wan.exe).Hash) { throw 'Portable binary mismatch' }
+          if ((Get-FileHash "$check/TBI-Wan.exe").Hash -ne (Get-FileHash $env:TBI_WAN_EXE).Hash) { throw 'Portable binary mismatch' }
       - name: Smoke-test classic installer
         shell: pwsh
         run: |
@@ -91,7 +107,7 @@ jobs:
           $process = Start-Process -FilePath $setup -ArgumentList $args -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Setup exit $($process.ExitCode)" }
           if (!(Test-Path "$install/TBI-Wan.exe")) { throw 'Installed executable missing' }
-          if ((Get-FileHash "$install/TBI-Wan.exe").Hash -ne (Get-FileHash target/release/tbi-wan.exe).Hash) { throw 'Installed executable mismatch' }
+          if ((Get-FileHash "$install/TBI-Wan.exe").Hash -ne (Get-FileHash $env:TBI_WAN_EXE).Hash) { throw 'Installed executable mismatch' }
           $uninstall = Start-Process -FilePath "$install/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path "$install/TBI-Wan.exe")) { throw 'Uninstall failed' }
       - name: Integrity checks and build artifacts

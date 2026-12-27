@@ -143,7 +143,11 @@ pub mod camera {
             let native = (0..100).map_while(|i| reader.GetNativeMediaType(stream, i).ok())
                 .filter_map(|ty| { let dim = ty.GetUINT64(&MF_MT_FRAME_SIZE).ok()?; let (w,h) = (dim >> 32, dim as u32);
                     (w <= 1920 && h <= 1080 && w > 0 && h > 0).then_some((w*u64::from(h),ty)) })
-                .max_by_key(|(area,_)| *area);
+                .max_by_key(|(area,ty)| {
+                    let rate = ty.GetUINT64(&MF_MT_FRAME_RATE).unwrap_or(0);
+                    let fps = ((rate >> 32) * 1000) / (rate as u32).max(1) as u64;
+                    (fps.min(29900), *area, fps.min(60000))
+                });
             if let Some((_, ty)) = native { let _ = reader.SetCurrentMediaType(stream, None, &ty); }
             let format = MFCreateMediaType()?;
             format.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -173,10 +177,12 @@ pub mod camera {
                 buffer.Lock(&mut data, None, Some(&mut length))?;
                 let image = if !data.is_null() && pitch >= w as usize * 4 && pitch * h as usize <= length as usize {
                     let bytes = std::slice::from_raw_parts(data, length as usize);
-                    let mut rgb = Vec::with_capacity((w*h*3) as usize);
-                    for row in 0..h as usize {
+                    let mut rgb = vec![0u8; (w*h*3) as usize];
+                    for (row, dst) in rgb.chunks_exact_mut(w as usize * 3).enumerate() {
                         let row = if stride < 0 { h as usize-1-row } else { row };
-                        rgb.extend(bytes[row*pitch..row*pitch+w as usize*4].chunks_exact(4).flat_map(|p| [p[2],p[1],p[0]]));
+                        for (out, px) in dst.chunks_exact_mut(3).zip(bytes[row*pitch..].chunks_exact(4)) {
+                            out.copy_from_slice(&[px[2], px[1], px[0]]);
+                        }
                     }
                     RgbImage::from_raw(w,h,rgb)
                 } else { None };
@@ -218,7 +224,7 @@ mod tests {
             while std::time::Instant::now() < deadline {
                 if let Some(frame) = feed.frame.lock().unwrap().take() { return frame; }
                 if let Ok(Err(error)) = feed.status.try_recv() { panic!("{error}"); }
-                std::thread::sleep(std::time::Duration::from_millis(40));
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
             panic!("Caméra détectée mais aucune trame reçue.");
         };
@@ -229,5 +235,12 @@ mod tests {
         assert!(feed.frame.lock().unwrap().is_none());
         feed.set_paused(false);
         assert_eq!(next_frame().dimensions(), frame.dimensions());
+        for enhanced in [false, true] {
+            feed.cahier.store(enhanced, std::sync::atomic::Ordering::Relaxed);
+            drop(next_frame());
+            let start = std::time::Instant::now();
+            for _ in 0..12 { drop(next_frame()); }
+            println!("Cahier HD {enhanced} : {:.1} images/s", 12.0 / start.elapsed().as_secs_f32());
+        }
     }
 }

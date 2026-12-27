@@ -92,6 +92,7 @@ fn whiteboard_has_visible_tabs_and_a_dockable_palette() {
     bind!(on_instrument_end, |model, root, x, y, cancelled| model.finish_instrument(x, y, cancelled, &root));
     bind!(on_confirm, |model, root, text| model.confirm(&text, &root));
     bind!(on_cancel, |model, root| model.cancel(&root));
+    bind!(on_save_before_close, |model, root| model.save_before_close(&root));
     bind!(on_command, |model, root, key, ctrl, shift| model.command(&key, ctrl, shift, &root));
     bind!(on_selection_action, |model, root, action| model.selection_action(action, &root));
     bind!(on_pick_page, |model, root, page| model.select_page(page, &root));
@@ -112,6 +113,12 @@ fn whiteboard_has_visible_tabs_and_a_dockable_palette() {
         pixels.clone()
     };
     let white = |pixel: &Rgb8Pixel| [pixel.r, pixel.g, pixel.b] == [255; 3];
+    ui.set_window_maximized(false);
+    let restored = capture();
+    let rim = restored[WIDTH / 2];
+    assert!(rim.b > rim.r && rim.b > rim.g);
+    assert_ne!(restored[0], rim);
+    ui.set_window_maximized(true);
     let empty = capture();
     assert_eq!(app.borrow().board_size.x, WIDTH as f32, "la page s'étend sous la palette");
     assert!(empty[..WIDTH * 46].chunks_exact(WIDTH).any(|row| row[10..150].iter().any(|pixel| !white(pixel))), "le logo est visible");
@@ -160,6 +167,27 @@ fn whiteboard_has_visible_tabs_and_a_dockable_palette() {
     click(202.0, 23.0);
     assert_eq!(ui.get_active_tab(), 0, "le premier onglet reste accessible");
     let tabs = capture();
+
+    {
+        let mut model = app.borrow_mut();
+        let before = model.page().items.len();
+        model.select_tool(1, &ui);
+        model.begin(0.35, 0.35, &ui);
+        model.drag(0.36, 0.36, &ui);
+        let preview = ui.get_local_draft().size();
+        assert!(preview.width > 0 && preview.width < WIDTH as u32 / 2);
+        assert!(preview.height > 0 && preview.height < HEIGHT as u32 / 2);
+        for i in 1..=240 {
+            model.drag(0.36 + i as f32 * 0.001, 0.36, &ui);
+        }
+        model.flush_drawing(&ui);
+        assert!(ui.get_local_draft().size().width > preview.width + 200);
+        assert!(matches!(&model.gesture, Some(crate::Gesture::Draw(Item::Stroke {points,..})) if points.len() >= 240));
+        model.finish(0.37, 0.37, true, &ui);
+        assert_eq!(model.page().items.len(), before);
+        assert_eq!(ui.get_local_draft().size().width, 0);
+        model.select_tool(0, &ui);
+    }
 
     click(68.0, 138.0);
     let menu = capture();
@@ -218,6 +246,13 @@ fn whiteboard_has_visible_tabs_and_a_dockable_palette() {
     click(center.x, center.y);
     assert!(ui.get_selection_visible(), "la sélection est visible");
     let selection = capture();
+    let edge_hit = |x, y| {
+        let pos = coordinates(x, y);
+        let (w, h) = (WIDTH as f32, HEIGHT as f32 - 46.0);
+        crate::on_selection_edge(&ui, pos.x / w, (pos.y - 46.0) / h, w, h)
+    };
+    assert!(edge_hit(520.0, 250.0));
+    assert!(!edge_hit(390.0, 290.0));
     let edge = coordinates(520.0, 290.0);
     let larger = coordinates(660.0, 290.0);
     ui.window().dispatch_event(WindowEvent::PointerPressed { position: edge, button });
@@ -618,9 +653,36 @@ fn whiteboard_has_visible_tabs_and_a_dockable_palette() {
         let count = model.tabs.len();
         model.request_close_tab(index, &ui);
         assert!(matches!(model.dialog, Some(crate::Dialog::CloseTab(i)) if i == index));
-        model.save_before_close(&ui);
+        drop(model);
+        let dialog_pixels = capture();
+        let glow = dialog_pixels[251 * WIDTH + WIDTH / 2];
+        assert!(glow.b > glow.g && glow.g > glow.r, "halo bleu de confirmation");
+        let fade = dialog_pixels[245 * WIDTH + WIDTH / 2];
+        assert!(fade.b > fade.r && fade.r > glow.r, "dégradé extérieur du halo");
+        if let Some(path) = std::env::var_os("TBIWAN_CLOSE_PREVIEW") {
+            image::RgbImage::from_fn(540, 260, |x,y| {
+                let c = dialog_pixels[(230+y as usize)*WIDTH+370+x as usize];
+                image::Rgb([c.r,c.g,c.b])
+            }).save(path).unwrap();
+        }
+        click(665.0,429.0);
+        assert_eq!(ui.get_dialog(), 0);
+        assert_eq!(app.borrow().tabs.len(), count);
+        assert!(!path.exists());
+        app.borrow_mut().request_close_tab(index, &ui);
+        click(797.0,429.0);
+        let mut model = app.borrow_mut();
         assert_eq!(model.tabs.len(), count - 1);
         assert_eq!(crate::files::read(&path).unwrap().0.pages[0].items.len(), 2);
+        model.request_new(&ui);
+        let temporary = model.active_tab;
+        model.tab.current.revision += 1;
+        model.request_close_tab(temporary, &ui);
+        assert_eq!(ui.get_dialog(), 4);
+        drop(model);
+        click(491.0,429.0);
+        let mut model = app.borrow_mut();
+        assert_eq!(model.tabs.len(), count - 1);
         model.request_new(&ui);
         ui.set_table_rows(4);
         ui.set_table_columns(5);

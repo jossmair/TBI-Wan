@@ -381,10 +381,11 @@ impl Renderer {
                     paper_horizontal(&mut mark, y as f32, if major { BLUE } else { [220, 227, 241] },
                         if major { 1.6 } else { 0.85 });
                 }
-                for x in (160..WIDTH).step_by(36) {
+                let margin = 232;
+                for x in (margin..WIDTH).step_by(36) {
                     paper_vertical(&mut mark, x as f32, [211, 221, 237], 1.0);
                 }
-                paper_vertical(&mut mark, 160.0, RED_MARGIN, 2.0);
+                paper_vertical(&mut mark, margin as f32, [222, 42, 52], 2.3);
             }
             Background::Axes => paper_axes(&mut mark),
             Background::Isometric => {
@@ -477,6 +478,14 @@ impl Renderer {
     }
 
     pub fn sprite(&self, item: &Item, view: View) -> (Pixmap, Point, Point) {
+        self.item_sprite(item, view, false)
+    }
+
+    pub fn draft_sprite(&self, item: &Item, view: View) -> (Pixmap, Point, Point) {
+        self.item_sprite(item, view, true)
+    }
+
+    fn item_sprite(&self, item: &Item, view: View, clip_to_view: bool) -> (Pixmap, Point, Point) {
         let (mut min, mut max) = item.bounds(|text, size| self.text_width(text, size));
         let pad = match item.unrotated() {
             Item::Stroke { width, .. } => 28.0 + width * 2.0,
@@ -487,10 +496,18 @@ impl Renderer {
         min = min - point(pad, pad);
         max = max.offset(point(pad, pad));
         // Keep the sprite on the same pixel grid as the static content.
-        let left = ((min.x - view.origin.x) * view.scale).floor();
-        let top = ((min.y - view.origin.y) * view.scale).floor();
-        let width = (((max.x - view.origin.x) * view.scale).ceil() - left).clamp(1.0, 4096.0) as u32;
-        let height = (((max.y - view.origin.y) * view.scale).ceil() - top).clamp(1.0, 4096.0) as u32;
+        let mut left = ((min.x - view.origin.x) * view.scale).floor();
+        let mut top = ((min.y - view.origin.y) * view.scale).floor();
+        let mut right = ((max.x - view.origin.x) * view.scale).ceil();
+        let mut bottom = ((max.y - view.origin.y) * view.scale).ceil();
+        if clip_to_view {
+            left = left.clamp(0.0, view.pixels.0.saturating_sub(1) as f32);
+            top = top.clamp(0.0, view.pixels.1.saturating_sub(1) as f32);
+            right = right.min(view.pixels.0 as f32);
+            bottom = bottom.min(view.pixels.1 as f32);
+        }
+        let width = (right - left).clamp(1.0, 4096.0) as u32;
+        let height = (bottom - top).clamp(1.0, 4096.0) as u32;
         let origin = view.origin.offset(point(left / view.scale, top / view.scale));
         let size = point(width as f32 / view.scale, height as f32 / view.scale);
         let sprite = View::new(origin, size, view.scale, (width, height));

@@ -1,4 +1,4 @@
-﻿TBI-Wan 0.31.4 – Windows x64
+TBI-Wan 0.31.5 – Windows x64
  
 Ouvrez TBI-Wan.exe. Pour la calculatrice intégrée, le runtime Microsoft Edge WebView2 doit être présent. Les documents et réglages restent locaux.
  

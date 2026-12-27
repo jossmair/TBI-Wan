@@ -4834,7 +4834,7 @@ dependencies = [
 
 [[package]]
 name = "tbi-wan"
-version = "0.31.4"
+version = "0.31.5"
 dependencies = [
  "base64 0.22.1",
  "clipboard-win",

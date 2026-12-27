@@ -1,7 +1,7 @@
-﻿[Setup]
+[Setup]
 AppId={{BA48F2F9-31AA-455E-B1CE-4C17448076D9}
 AppName=TBI-Wan
-AppVersion=0.31.4
+AppVersion=0.31.5
 AppPublisher=JossTice
 AppPublisherURL=https://jossmair.github.io/salle-des-boss/logiciels/tbi-wan/
 DefaultDirName={localappdata}\Programs\TBI-Wan
@@ -11,7 +11,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
 OutputDir=.
-OutputBaseFilename=TBI-Wan-0.31.4-Windows-x64-Setup
+OutputBaseFilename=TBI-Wan-0.31.5-Windows-x64-Setup
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\TBI-Wan.exe
 UninstallDisplayName=TBI-Wan

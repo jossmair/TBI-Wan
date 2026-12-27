@@ -675,7 +675,7 @@ pub fn rotate_bounds([min, max]: [Point; 2], center: Point, angle: f32) -> [Poin
     ])
 }
 
-fn near_segment(point: Point, a: Point, b: Point, tolerance: f32) -> bool {
+pub(crate) fn near_segment(point: Point, a: Point, b: Point, tolerance: f32) -> bool {
     let delta = b - a;
     let relative = point - a;
     let squared_length = delta.x * delta.x + delta.y * delta.y;

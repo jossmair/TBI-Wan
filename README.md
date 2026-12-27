@@ -4,9 +4,15 @@
 
 Tableau blanc interactif de bureau en Rust et Slint. L’application fonctionne hors ligne avec une interface blanche, une palette latérale rétrofuturiste et des onglets pour travailler sur plusieurs cours.
 
+## Télécharger la version stable 0.31.5
+
+- [Installateur Windows x64](https://github.com/jossmair/TBI-Wan/releases/download/v0.31.5/TBI-Wan-0.31.5-Windows-x64-Setup.exe)
+- [Version portable Windows x64](https://github.com/jossmair/TBI-Wan/releases/download/v0.31.5/TBI-Wan-0.31.5-Windows-x64-portable.zip)
+- [Fiche et documentation](https://jossmair.github.io/salle-des-boss/logiciels/tbi-wan/)
+
 ## Utiliser le tableau
 
-Sous Windows x64, lancer le dernier exécutable TBI-Wan dans `dist`. Le premier tableau s’ouvre sur un fond blanc, dans une fenêtre maximisée. Les onglets et les commandes de fenêtre partagent la bande blanche. La palette rassemble les fichiers, la navigation, les outils, les encres et les épaisseurs. Faire glisser sa poignée vers un bord pour l’y ancrer, ou cliquer dessus pour changer de côté.
+Sous Windows x64, installer TBI-Wan ou extraire la version portable, puis lancer `TBI-Wan.exe`. Le premier tableau s’ouvre sur un fond blanc, dans une fenêtre maximisée. Les onglets et les commandes de fenêtre partagent la bande blanche. La palette rassemble les fichiers, la navigation, les outils, les encres et les épaisseurs. Faire glisser sa poignée vers un bord pour l’y ancrer, ou cliquer dessus pour changer de côté.
 
 - Les tracés, formes et textes restent des objets sélectionnables, déplaçables et effaçables dans le format `.tbiwan`.
 - En mode Sélection, faire glisser l’objet pour le déplacer et la poignée **↻** pour le faire pivoter autour de son coin supérieur gauche. Le cadre et ses poignées suivent l’objet pendant la rotation, y compris pour plusieurs objets sélectionnés. Glisser sur une zone vide permet de sélectionner plusieurs objets, puis de les grouper ou de les verrouiller. Maintenir **Maj** permet de tracer cette sélection au-dessus d’un objet. Les poignées d’angle redimensionnent l’objet en conservant ses proportions. La petite palette permet de copier, dupliquer, mettre au premier plan, mettre à l’arrière-plan, supprimer et éditer l’objet. **Ctrl+C** puis **Ctrl+V** permettent aussi de copier un objet entre pages ou onglets.

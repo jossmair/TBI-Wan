@@ -279,14 +279,14 @@ pub(crate) fn native_window(window: &slint::Window) -> Option<windows_sys::Win32
 pub fn remove_frame_trim(window: &slint::Window) {
     use windows_sys::Win32::Graphics::Dwm::{
         DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
-        DWMNCRP_DISABLED, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+        DWMNCRP_ENABLED, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
 
     if let Some(hwnd) = native_window(window) {
         for (attribute, value) in [
             (DWMWA_BORDER_COLOR, 0xffff_fffe_u32), // DWMWA_COLOR_NONE
-            (DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND as u32),
-            (DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED as u32),
+            (DWMWA_NCRENDERING_POLICY, DWMNCRP_ENABLED as u32),
+            (DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND as u32),
         ] {
             unsafe {
                 DwmSetWindowAttribute(hwnd, attribute as u32, (&value as *const u32).cast(), 4);

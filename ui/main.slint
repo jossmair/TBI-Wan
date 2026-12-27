@@ -41,6 +41,8 @@ global HoverCard {
 }
 
 component Action inherits Rectangle {
+    in property <bool> primary: false;
+    in property <bool> discard: false;
     in property <image> icon;
     in property <string> label;
     in property <string> description: root.label;
@@ -66,8 +68,9 @@ component Action inherits Rectangle {
     callback invoked;
     border-radius: 8px;
     border-width: root.selected || root.strong || (hit.has-hover && root.active) ? 1px : 0px;
-    border-color: root.selected ? #424242 : Theme.faint;
-    background: white;
+    border-color: root.primary ? #0756aa : root.selected ? #424242 : Theme.faint;
+    background: root.primary ? (hit.pressed ? #063f83 : hit.has-hover ? #0756aa : #0867c6)
+        : root.discard && hit.has-hover ? #fff0ef : white;
     accessible-role: button;
     accessible-label: root.description;
     accessible-enabled: root.active;
@@ -89,7 +92,7 @@ component Action inherits Rectangle {
         x: root.has-icon ? (root.width - root.group-width) / 2 + root.icon-size + 7px : 3px;
         y: 0px; width: root.has-icon ? root.group-width - root.icon-size - 7px : root.width - 6px; height: root.height;
         text: root.label; opacity: root.active ? 1 : 0.35;
-        font-size: 13px; font-weight: 650; color: Theme.ink;
+        font-size: 13px; font-weight: 650; color: root.primary ? white : root.discard ? #a42e32 : Theme.ink;
         horizontal-alignment: center; vertical-alignment: center; overflow: elide;
     }
     hit := TouchArea {
@@ -210,7 +213,6 @@ export component TbiWan inherits Window {
     in property <image> compass-icon;
     in property <image> ink;
     in property <image> above-ink;
-    in property <image> draft-ink;
     in property <image> local-draft;
     in property <float> local-draft-x;
     in property <float> local-draft-y;
@@ -673,6 +675,7 @@ export component TbiWan inherits Window {
     callback command(string, bool, bool) -> bool;
     callback begin(float, float);
     callback begin-resize(float, float, int, int);
+    pure callback frame-edge(float, float, float, float) -> bool;
     callback begin-marquee(float, float);
     callback begin-rotation(float, float);
     callback settings-action(int, int);
@@ -795,7 +798,6 @@ export component TbiWan inherits Window {
                         source: root.moving-ink; image-fit: fill;
                     }
                     Image { width: parent.width; height: parent.height; source: root.above-ink; image-fit: fill; }
-                    Image { width: parent.width; height: parent.height; source: root.draft-ink; image-fit: fill; }
                     Image {
                         visible: root.local-draft.width > 0;
                         x: root.local-draft-x * parent.width; y: root.local-draft-y * parent.height;
@@ -804,7 +806,11 @@ export component TbiWan inherits Window {
                     }
                     TouchArea {
                         enabled: root.dialog <= 1 && !root.projecting;
-                        mouse-cursor: root.placing-activity ? crosshair : root.active-tool == 0 ? default : root.active-tool == 4 ? text : crosshair;
+                        mouse-cursor: root.placing-activity ? crosshair
+                            : root.active-tool == 0 && root.dialog == 0 && root.selection-visible
+                                && root.frame-edge(self.mouse-x / self.width, self.mouse-y / self.height,
+                                    self.width / 1px, self.height / 1px) ? move
+                            : root.active-tool == 0 ? default : root.active-tool == 4 ? text : crosshair;
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
                                 root.context-x = self.mouse-x;
@@ -2570,13 +2576,32 @@ export component TbiWan inherits Window {
         visible: root.dialog >= 2 && root.dialog != 6;
         width: parent.width; height: parent.height; background: #24242421;
         TouchArea { clicked => { root.cancel(); } }
+        for spread in [2, 4, 6, 8, 10, 12, 14, 16] : Rectangle {
+            visible: root.dialog == 4;
+            width: 498px + spread * 2px; height: 220px + spread * 2px;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            border-radius: 18px + spread * 1px;
+            background: transparent; border-width: 2px; border-color: #009fff;
+            opacity: 0.62 * (1 - spread / 18.0) * (1 - spread / 18.0);
+        }
+        if root.dialog == 4 : Rectangle {
+            width: 496px; height: 218px;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            border-radius: 17px; background: #0876ee;
+            Rectangle {
+                x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px;
+                border-radius: 18px; border-width: 1px; border-color: #55dbff;
+                background: transparent;
+            }
+        }
         Rectangle {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            width: root.dialog == 5 ? 542px : 452px;
-            height: root.dialog == 3 || root.dialog == 5 ? 365px : 213px;
+            width: root.dialog == 4 ? 492px : root.dialog == 5 ? 542px : 452px;
+            height: root.dialog == 4 ? 214px : root.dialog == 3 || root.dialog == 5 ? 365px : 213px;
             border-radius: 15px; background: Theme.paper; border-width: 1px; border-color: Theme.faint;
             TouchArea {}
             Text {
+                visible: root.dialog != 4;
                 x: 24px; y: 22px; width: parent.width - 85px; height: 38px;
                 text: root.dialog == 3 ? "Raccourcis clavier" : root.dialog-title;
                 font-family: Theme.display; font-weight: 650; font-size: 24px; color: Theme.ink;
@@ -2595,9 +2620,25 @@ export component TbiWan inherits Window {
                 x: 24px; y: 124px; width: parent.width - 48px;
                 text: root.pdf-feedback; color: Theme.muted;
             }
-            if root.dialog == 4 : Text {
-                x: 24px; y: 67px; width: parent.width - 48px; height: parent.height - 138px;
-                text: root.dialog-body; color: Theme.muted; wrap: word-wrap;
+            if root.dialog == 4 : Rectangle {
+                x: 22px; y: 22px; width: 48px; height: 48px;
+                border-radius: 14px; background: #e8f4ff;
+                ArtImage { x: 10px; y: 10px; width: 28px; height: 28px;
+                    original: @image-url("../assets/icons/academy/save.png"); image-fit: contain; }
+                Text { x: 62px; y: -2px; width: 342px; height: 28px;
+                    text: root.dialog-title; font-size: 20px; font-weight: 700; color: #122e4b; }
+                Text { x: 62px; y: 27px; width: 342px; height: 22px;
+                    text: root.dialog-body; overflow: elide; font-size: 14px; font-weight: 600; color: #155da0; }
+                Text { x: 2px; y: 69px; width: 444px; height: 24px; font-size: 14px;
+                    text: "Sans enregistrement, les dernières modifications seront perdues.";
+                    wrap: word-wrap; color: #46596c; }
+                Rectangle { x: 0px; y: 120px; width: 448px; height: 1px; background: #e3eaf2; }
+                Action { x: 0px; y: 135px; width: 150px; height: 38px; discard: true;
+                    label: root.dialog-action; invoked => { root.confirm(root.entry); } }
+                Action { x: 200px; y: 135px; width: 102px; height: 38px; strong: true;
+                    label: "Annuler"; invoked => { root.cancel(); } }
+                Action { x: 314px; y: 135px; width: 134px; height: 38px; strong: true; primary: true;
+                    label: "Enregistrer"; invoked => { root.save-before-close(); } }
             }
             if root.dialog == 5 : ScrollView {
                 x: 24px; y: 67px; width: parent.width - 48px; height: parent.height - 138px;
@@ -2621,18 +2662,13 @@ export component TbiWan inherits Window {
                     "Échap   Fermer ou désélectionner",
                 ] : Text { text: row; font-size: 13px; color: Theme.ink; vertical-alignment: center; }
             }
-            if root.dialog != 3 : Action {
+            if root.dialog != 3 && root.dialog != 4 : Action {
                 x: parent.width - 179px; y: parent.height - 64px; width: 155px; height: 42px;
                 label: root.dialog-action; icon: @image-url("../assets/icons/academy/check.png"); strong: true;
                 invoked => { root.confirm(root.entry); }
             }
-            if root.dialog == 4 : Action {
-                x: 138px; y: parent.height - 64px; width: 129px; height: 42px;
-                label: "Enregistrer"; icon: @image-url("../assets/icons/academy/save.png"); strong: true;
-                invoked => { root.save-before-close(); }
-            }
-            if root.dialog != 3 && root.dialog != 5 : Action {
-                x: root.dialog == 4 ? 20px : 134px; y: parent.height - 64px; width: 120px; height: 42px;
+            if root.dialog != 3 && root.dialog != 4 && root.dialog != 5 : Action {
+                x: 134px; y: parent.height - 64px; width: 120px; height: 42px;
                 label: "Annuler"; icon: @image-url("../assets/icons/academy/close.png");
                 invoked => { root.cancel(); }
             }
@@ -3266,6 +3302,19 @@ export component TbiWan inherits Window {
         close => { root.calculator-open = false; keys.focus(); }
         run(mode, input, auxiliary, angle, display) => { return root.calculate(mode, input, auxiliary, angle, display); }
         edit(input, token, cursor, anchor, erase) => { return root.edit-calculation(input, token, cursor, anchor, erase); }
+    }
+
+    if !root.window-maximized && !root.camera-fullscreen && !root.projecting : Rectangle {
+        width: root.width; height: root.height;
+        background: transparent; border-width: 2px; border-color: #0876ee; border-radius: 9px;
+        for layer in [1, 2, 3, 4] : Rectangle {
+            x: layer * 2px; y: self.x;
+            width: max(0px, parent.width - 2 * self.x);
+            height: max(0px, parent.height - 2 * self.y);
+            border-width: 2px; border-color: #00beff; border-radius: max(1px, 9px - self.x);
+            opacity: 0.6 / (layer * layer);
+            background: transparent;
+        }
     }
 
 }

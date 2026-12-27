@@ -325,6 +325,8 @@ struct App {
     gesture: Option<Gesture>,
     curve_chord: Option<[Point; 2]>,
     last_ink_preview: Option<Instant>,
+    pending_ink_preview: bool,
+    pending_thumbnail: Option<Instant>,
     dialog: Option<Dialog>,
     text_draft: text_format::Draft,
     board_size: Point,
@@ -411,6 +413,8 @@ impl App {
             gesture: None,
             curve_chord: None,
             last_ink_preview: None,
+            pending_ink_preview: false,
+            pending_thumbnail: None,
             dialog: None,
             text_draft: text_format::Draft::default(),
             board_size: Point { x: 1118.0, y: 612.0 },
@@ -1068,8 +1072,8 @@ impl App {
     fn present_camera(&self, ui: &TbiWan) {
         let Some(frame) = &self.camera_frame else { return };
         let (width, height) = frame.dimensions();
-        let scale = ((if ui.get_camera_book() { 3200.0 } else if ui.get_camera_fullscreen() { 1800.0 } else { 1100.0 })
-            / width.max(height) as f32).min(1.0);
+        // Slint scales the live texture. Keep the CPU filter for static PDF pages.
+        let scale = if ui.get_camera_book() { (3200.0 / width.max(height) as f32).min(1.0) } else { 1.0 };
         let preview_width = (width as f32 * scale).max(1.0) as u32;
         let preview_height = (height as f32 * scale).max(1.0) as u32;
         // Keep the PDF downsampling filter. Live frames go straight to the display buffer.
@@ -1078,30 +1082,17 @@ impl App {
                 preview_height, image::imageops::FilterType::Triangle))
         } else { std::borrow::Cow::Borrowed(frame) };
         let (width, height) = (preview_width, preview_height);
-        let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(width, height);
-        let pixels = buffer.make_mut_slice();
-        let (left, top, right, bottom) = if ui.get_camera_mask() {
-            pixels.fill(Rgb8Pixel::new(255, 255, 255));
-            (
-                (ui.get_camera_left() * width as f32).floor() as u32,
-                (ui.get_camera_top() * height as f32).floor() as u32,
-                (ui.get_camera_right() * width as f32).ceil() as u32,
-                (ui.get_camera_bottom() * height as f32).ceil() as u32,
-            )
-        } else { (0, 0, width, height) };
-        let (source_width, source_height) = source.dimensions();
-        let resized = (source_width, source_height) != (width, height);
-        let x_ratio = source_width as f32 / width as f32;
-        let y_ratio = source_height as f32 / height as f32;
-        for y in top..bottom.min(height) {
-            for x in left..right.min(width) {
-                let src = if resized {
-                    let sx = ((x as f32 + 0.5) * x_ratio - 0.5).clamp(0.0, (source_width - 1) as f32);
-                    let sy = ((y as f32 + 0.5) * y_ratio - 0.5).clamp(0.0, (source_height - 1) as f32);
-                    image::imageops::interpolate_bilinear(source.as_ref(), sx, sy)
-                        .expect("preview coordinates are inside the frame")
-                } else { source[(x, y)] };
-                pixels[(y * width + x) as usize] = Rgb8Pixel::new(src[0], src[1], src[2]);
+        let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(source.as_raw(), width, height);
+        if ui.get_camera_mask() {
+            let [l,t,r,b] = visualizer::region(ui.get_camera_left(), ui.get_camera_top(), ui.get_camera_right(), ui.get_camera_bottom());
+            let left = (l * width as f32).floor() as usize;
+            let right = (r * width as f32).ceil() as usize;
+            let top = (t * height as f32).floor() as usize;
+            let bottom = (b * height as f32).ceil() as usize;
+            let white = Rgb8Pixel::new(255,255,255);
+            for (y, row) in buffer.make_mut_slice().chunks_exact_mut(width as usize).enumerate() {
+                if y < top || y >= bottom { row.fill(white); }
+                else { row[..left].fill(white); row[right..].fill(white); }
             }
         }
         ui.set_camera_image(Image::from_rgb8(buffer));
@@ -1620,7 +1611,7 @@ impl App {
     }
 
     fn draw_local_draft(&self, item: &Item, ui: &TbiWan) {
-        let (image, offset, size) = self.renderer.sprite(item, self.view);
+        let (image, offset, size) = self.renderer.draft_sprite(item, self.view);
         ui.set_local_draft_x(offset.x / self.view.extent.x);
         ui.set_local_draft_y(offset.y / self.view.extent.y);
         ui.set_local_draft_w(size.x / self.view.extent.x);
@@ -1687,8 +1678,6 @@ impl App {
                 self.page_mut().items_mut().push(item);
                 self.record(before, ui);
                 self.refresh_page(ui, false);
-            } else {
-                ui.set_draft_ink(Image::default());
             }
         }
     }
@@ -1739,7 +1728,6 @@ impl App {
         ui.set_sprite_visible(false);
         ui.set_moving_ink(Image::default());
         ui.set_above_ink(Image::default());
-        ui.set_draft_ink(Image::default());
         ui.set_local_draft(Image::default());
         let hidden = match self.dialog { Some(Dialog::EditText(index)) => Some(index), _ => None };
         let items = &self.page().items;
@@ -2060,6 +2048,7 @@ impl App {
     }
 
     fn refresh_document(&mut self, ui: &TbiWan) {
+        self.pending_thumbnail = None;
         self.thumbnails.set_vec(
             self.tab.current.document.pages.iter().enumerate()
                 .map(|(index, page)| self.thumbnail(index, page)).collect::<Vec<_>>(),
@@ -2271,6 +2260,7 @@ impl App {
     }
 
     fn select_page(&mut self, index: i32, ui: &TbiWan) {
+        self.flush_thumbnail();
         if index >= 0 && (index as usize) < self.tab.current.document.pages.len() && index as usize != self.tab.current.page {
             self.abort(ui);
             self.tab.current.page = index as usize;
@@ -2336,6 +2326,7 @@ impl App {
     }
 
     fn move_page(&mut self, from: i32, to: i32, ui: &TbiWan) {
+        self.flush_thumbnail();
         let (from, to) = (from as usize, to as usize);
         let count = self.tab.current.document.pages.len();
         if from == to || from >= count || to >= count {
@@ -2409,6 +2400,8 @@ impl App {
     }
 
     fn begin(&mut self, x: f32, y: f32, ui: &TbiWan) {
+        self.pending_ink_preview = false;
+        self.last_ink_preview = None;
         if ui.get_projecting() {
             self.activate_activity(self.view.point(x, y), ui);
             return;
@@ -2438,6 +2431,18 @@ impl App {
             return;
         }
         if self.tool == Tool::Select {
+            if let Some(index) = self.selected
+                && self.page().items.get(index).is_some_and(|item| !item.locked())
+                && on_selection_edge(ui, x, y, self.board_size.x, self.board_size.y)
+            {
+                let point = self.view.point(x, y);
+                if self.multiple.len() > 1 {
+                    self.gesture = Some(Gesture::MoveMany(point));
+                } else {
+                    self.begin_transform(index, point, None);
+                }
+                return;
+            }
             let cursor = p(x * self.board_size.x, y * self.board_size.y);
             if let Some(index) = self.instruments.iter().rposition(|instrument| instrument.tool.hit(cursor)) {
                 self.selected = None;
@@ -2506,7 +2511,7 @@ impl App {
             Some(Gesture::Erase { changed: true, .. }) => self.refresh_ink(ui),
             Some(Gesture::Draw(item)) => {
                 self.refresh_selection(ui);
-                self.draw_draft(item, ui);
+                self.draw_local_draft(item, ui);
             }
             _ => self.refresh_selection(ui),
         }
@@ -2531,11 +2536,23 @@ impl App {
         let now = Instant::now();
         if self.last_ink_preview.is_some_and(|last| now.duration_since(last) < Duration::from_millis(12)) { return; }
         self.last_ink_preview = Some(now);
-        self.draw_draft(&self.curved_segment(start, end, self.view.point(x, y)), ui);
+        self.draw_local_draft(&self.curved_segment(start, end, self.view.point(x, y)), ui);
     }
 
-    fn draw_draft(&self, item: &Item, ui: &TbiWan) {
-        ui.set_draft_ink(as_image(self.renderer.layer(std::slice::from_ref(item), self.view)));
+    fn flush_thumbnail(&mut self) {
+        if self.pending_thumbnail.take().is_some() && self.tab.current.page < self.thumbnails.row_count() {
+            self.thumbnails.set_row_data(self.tab.current.page, self.thumbnail(self.tab.current.page, self.page()));
+        }
+    }
+
+    fn flush_drawing(&mut self, ui: &TbiWan) {
+        if std::mem::take(&mut self.pending_ink_preview) && let Some(Gesture::Draw(item)) = &self.gesture {
+            self.draw_local_draft(item, ui);
+            self.last_ink_preview = Some(Instant::now());
+        }
+        if self.gesture.is_none() && self.pending_thumbnail.is_some_and(|t| t.elapsed() >= Duration::from_millis(180)) {
+            self.flush_thumbnail();
+        }
     }
 
     fn drag(&mut self, x: f32, y: f32, ui: &TbiWan) {
@@ -2555,8 +2572,9 @@ impl App {
             Gesture::Draw(item) => {
                 item.push(constrained_point(self.tool, item, point));
                 let now = Instant::now();
-                if self.last_ink_preview.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(12)) {
-                    self.draw_draft(item, ui);
+                self.pending_ink_preview = self.last_ink_preview.is_some_and(|last| now.duration_since(last) < Duration::from_millis(8));
+                if !self.pending_ink_preview {
+                    self.draw_local_draft(item, ui);
                     self.last_ink_preview = Some(now);
                 }
             }
@@ -2598,12 +2616,16 @@ impl App {
                 }
                 let transform = gesture.at(point);
                 let (origin, size) = gesture.sprite.unwrap();
-                if gesture.text_box && gesture.rotation.is_none() && gesture.resize.is_some() {
+                if gesture.rotation.is_none() && gesture.resize.is_some() {
                     let mut item = self.page().items[gesture.index].clone();
-                    resize_text_box(&self.renderer, &mut item, transform.anchor, transform.scale);
+                    if gesture.text_box {
+                        resize_text_box(&self.renderer, &mut item, transform.anchor, transform.scale);
+                    } else {
+                        item.resize(transform.anchor, transform.scale);
+                    }
                     self.set_selection_bounds(self.bounds(&item), ui);
                     self.show_selection_corners(self.rotation_geometry(&item).corners, ui);
-                    let (preview, offset, size) = self.renderer.sprite(&item, self.view.preview_density());
+                    let (preview, offset, size) = self.renderer.draft_sprite(&item, self.view);
                     ui.set_moving_ink(as_image(preview));
                     ui.set_sprite_x(offset.x / self.view.extent.x);
                     ui.set_sprite_y(offset.y / self.view.extent.y);
@@ -2716,7 +2738,7 @@ impl App {
             Some(Gesture::Draw(Item::Shape { start, .. })) if self.tool == Tool::Curve && start.distance(point) >= 3.0 => {
                 self.curve_chord = Some([start, point]);
                 self.last_ink_preview = None;
-                self.draw_draft(&self.curved_segment(start, point, p((start.x + point.x) * 0.5, (start.y + point.y) * 0.5)), ui);
+                self.draw_local_draft(&self.curved_segment(start, point, p((start.x + point.x) * 0.5, (start.y + point.y) * 0.5)), ui);
                 notice(ui, "Cliquer pour placer la courbure. Échap pour annuler.", false);
             }
             Some(Gesture::Draw(mut item)) => {
@@ -2742,9 +2764,16 @@ impl App {
                     && let Some(page) = self.tab.current.document.pages.get_mut(index) {
                     page.key = Some(*target);
                 }
+                let handwriting = matches!(item, Item::Stroke { .. });
                 self.page_mut().items_mut().push(item);
                 self.record(before, ui);
-                self.refresh_page(ui, false);
+                if handwriting {
+                    self.pending_thumbnail = Some(Instant::now());
+                    self.refresh_info(ui);
+                    self.refresh_ink(ui);
+                } else {
+                    self.refresh_page(ui, false);
+                }
             }
             Some(Gesture::Crop(crop)) => {
                 let result = self.page().items.get(crop.index).and_then(Item::raster_geometry)
@@ -2815,7 +2844,7 @@ impl App {
             self.finish_instrument(point.x, point.y, true, ui);
         }
         let clear_curve = self.curve_chord.take().is_some();
-        if clear_curve { ui.set_draft_ink(Image::default()); }
+        if clear_curve { ui.set_local_draft(Image::default()); }
         if clear_curve { notice(ui, "", false); }
         self.ink_guide = None;
         if let Some(gesture) = self.gesture.take() {
@@ -3592,12 +3621,10 @@ impl App {
 
     fn confirm_discard(&mut self, dialog: Dialog, ui: &TbiWan) {
         self.dialog = Some(dialog);
-        ui.set_dialog_title("Modifications en cours".into());
+        ui.set_dialog_title("Enregistrer les modifications ?".into());
         let body = match dialog {
-            Dialog::CloseTab(index) | Dialog::CloseNext(index) => format!(
-                "Les modifications de « {} » n’ont pas été enregistrées. Fermer cet onglet ?",
-                self.tab_at(index).current.document.title,
-            ),
+            Dialog::CloseTab(index) | Dialog::CloseNext(index) =>
+                self.tab_at(index).current.document.title.clone(),
             _ => return,
         };
         ui.set_dialog_body(body.into());
@@ -4152,6 +4179,18 @@ fn notice(ui: &TbiWan, text: &str, error: bool) {
     ui.set_notice_error(error);
 }
 
+fn on_selection_edge(ui: &TbiWan, x: f32, y: f32, width: f32, height: f32) -> bool {
+    if !ui.get_selection_visible() || ui.get_selection_locked() || ui.get_crop_mode() {
+        return false;
+    }
+    let corners = ui.get_selection_corners();
+    if corners.row_count() != 4 { return false; }
+    let cursor = p(x * width, y * height);
+    let corner = |index| corners.row_data(index).map(|c| p(c.x * width, c.y * height));
+    (0..4).any(|i| corner(i).zip(corner((i + 1) % 4))
+        .is_some_and(|(a, b)| document::near_segment(cursor, a, b, 7.0)))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -4309,7 +4348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let state = state.clone();
         let weak = ui.as_weak();
-        camera_timer.start(slint::TimerMode::Repeated, Duration::from_millis(45), move || {
+        camera_timer.start(slint::TimerMode::Repeated, Duration::from_millis(15), move || {
             if let Some(ui) = weak.upgrade() && let Ok(mut app) = state.try_borrow_mut() { app.poll_camera(&ui); }
         });
     }
@@ -4323,6 +4362,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         compass_timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
             if let Some(ui) = weak.upgrade() && let Ok(mut app) = state.try_borrow_mut() {
                 app.flush_instrument_move(&ui);
+                app.flush_drawing(&ui);
             }
         });
     }
@@ -4351,6 +4391,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         timer
     };
+    let edge_ui = ui.as_weak();
+    ui.on_frame_edge(move |x, y, w, h| {
+        edge_ui.upgrade().is_some_and(|ui| on_selection_edge(&ui, x, y, w, h))
+    });
     ui.on_math_key_edit(|text, value, cursor, anchor, erase| edit_math_field(text.to_string(), &value, cursor, anchor, -1, erase));
     bind!(on_insert_equation_token, |_app, root, value, cursor, anchor, caret|
         insert_equation_token(&root, &value, cursor, anchor, caret));
